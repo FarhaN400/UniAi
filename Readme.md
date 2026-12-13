@@ -1,410 +1,314 @@
-# 🎓 University Intelligent Question Answering System (UniAI)
+# UniAI — Evidence-grounded University Assistant
 
-> **An end-to-end, production-ready AI academic companion that automatically collects official university notices, extracts structured intelligence, and delivers verified, conversational answers grounded in official circulars with clickable citations.**
+**Ask a university question. Get an answer backed by official notices.**
 
-<p align="center">
-  <img src="assets/frontend-preview.png" alt="UniAI Web Interface Preview" width="100%" />
-</p>
+UniAI is an independent, end-to-end academic information assistant built for students of Maulana Abul Kalam Azad University of Technology (MAKAUT), West Bengal. It transforms scattered university PDF circulars into a searchable knowledge base and a conversational web experience with links to supporting documents.
 
-🎯 **Target:** Final Year B.Tech CSE Capstone Project  
-🏫 **University:** Maulana Abul Kalam Azad University of Technology (MAKAUT), West Bengal  
-👨‍💻 **Author:** Farhan Akhtar (B.Tech — Computer Science & Engineering)  
-🤖 **Core Technologies:** Python 3.9+ • FastAPI • React 18 • Vite • Tailwind CSS • MongoDB Atlas • High-Res OCR (300 DPI + Tesseract) • Pydantic V2 • LangChain • Ollama (`qwen3:4b-instruct`) / Groq (`llama-3.3-70b-versatile`) • Pinecone Vector DB  
+[**Try the web app**](https://uniai.imfarhan-kol.workers.dev/) · [Official notice board](https://makautwb.ac.in/page.php?id=340) · [Architecture](docs/architecture.md) · [Evaluation](backend/evaluation/README.md) · [Custom GPT research](#custom-gpt-research) · [Report an issue](https://github.com/FarhaN400/UniAi/issues)
 
----
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-18-20232A?logo=react)
+![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)
+![Pinecone](https://img.shields.io/badge/Pinecone-Vector_Search-334155)
+![PyTorch](https://img.shields.io/badge/PyTorch-GPT_Research-EE4C2C?logo=pytorch&logoColor=white)
 
-## 📌 Executive Overview
+![UniAI chat interface — repository screenshot](assets/frontend-preview.png)
 
-University students frequently struggle to find crucial academic information scattered across dozens of official circulars, examination notifications, admission schedules, fee updates, and academic notices published as unstructured PDFs.
+## 1. Product overview
 
-**UniAI** solves this challenge by building an **intelligent, end-to-end university question-answering system**:
-1. **Continuously monitors** university portals to ingest raw PDF circulars with cryptographic deduplication.
-2. **Extracts and validates** structured data using high-resolution OCR, Pydantic V2 contracts, and LLM structuring (Ollama / Groq).
-3. **Indexes circulars** into a serverless vector database (Pinecone) with academic year metadata and integrated embeddings.
-4. **Employs a multi-turn Conversational RAG pipeline** that enforces strict evidence grounding, atomic claim validation, and zero hallucinations.
-5. **Automates synchronization** via scheduled cloud tasks in GitHub Actions with dynamic MongoDB Atlas IP authorization.
-6. **Delivers a modern web application** (React 18 + Vite + Tailwind CSS) where all links, official documents, and citations are fully interactive and clickable.
+### The problem
 
-### 💡 Example Interactions
+Students often have to search multiple circulars to identify the correct exam schedule, admission process, fee, required document or deadline. Notices may be scanned PDFs, refer to different academic sessions, or be revised without changing their URLs. A generic chatbot can produce plausible but unsupported answers, and a keyword search alone may surface the wrong notice.
 
-```text
-Student: "What documents do I need for WBJEE 2026 admission reporting?"
-UniAI:   "For WBJEE 2026 admission reporting at MAKAUT, you must submit:
-          1. WBJEE 2026 Allotment Letter & Rank Card
-          2. Class 10 & Class 12 Admit Cards & Marksheets
-          3. Domicile Certificate and Category Certificate (if applicable)
-          4. Anti-ragging declarations and medical fitness certificate.
+### The solution
 
-          Source: https://makautwb.ac.in/datas/users/0-wbjee_reporting_2026.pdf"
+UniAI combines scheduled document ingestion, OCR, structured extraction, hybrid retrieval and source-aware answer generation. Instead of requiring students to know the exact title of a notice, it lets them ask natural-language questions, refine them through follow-ups, and inspect the original source.
 
-Student: "Give me 3 latest notices"
-UniAI:   [Returns 3 newest notices formatted with dates, summaries, and official links]
+| Audience | Intended value |
+| --- | --- |
+| Students | Less manual searching; clearer access to notices and supporting PDFs |
+| University support teams | Potential to reduce repetitive information requests and identify missing information |
+| Engineering teams | A modular document-to-answer pipeline with reproducible evaluation and operational controls |
 
-Student: "Now the second one"
-UniAI:   [Expands specifically on the second notice from the previous list]
+**Project status:** MAKAUT-focused B.Tech CSE capstone and deployed application prototype, with a separate custom language-model research track. Institutional adoption, user counts, factual accuracy and cost savings have not been independently established. UniAI is not an official university service.
 
-Student: "Which of these two hostel deadlines comes first, and by how many days?"
-UniAI:   [Compares both notices, computes the exact date difference, and cites both sources]
-```
+### Try a short walkthrough
 
----
+| Ask | What to look for |
+| --- | --- |
+| Show the latest 3 notices. | Chronological results with dates and document links |
+| Explain the second one. | Follow-up grounded in the previous notice list |
+| What documents are required for WBJEE admission reporting? | Requirements from matching admission evidence, not a generic checklist |
+| What is the application fee for the requested session? | Correct fee category and academic session; explicit uncertainty if absent |
+| Compare the deadlines in these two notices. | Separate evidence for each notice and supported comparison |
 
-## 🚀 Key Features
+These are example prompts, not recorded answers or guaranteed results. The available answers depend on the notices currently ingested and the deployed backend.
 
-* 🔄 **Automated Portal Monitoring:** Continuously scans the MAKAUT notice portal and discovers newly published circulars without manual document uploads.
-* 🔐 **Cryptographic Deduplication:** Generates deterministic SHA-256 identifiers to guarantee idempotency and avoid duplicate database records.
-* 📄 **Dual-Path Text Extraction:** Native PyPDF digital extraction first (instant, 100% accurate); automatically falls back to 300 DPI Tesseract OCR with contrast enhancement (1.5x) for scanned notices.
-* 🔍 **Enhanced OCR Preprocessing:** Corrects font slant misreads (`JJ` $\rightarrow$ `11 a.m.`), repairs spurious spaces in dates (`01.1 0.2026` $\rightarrow$ `01.10.2026`), and trims university crest noise.
-* 📐 **Strict Pydantic Validation:** Formats unstructured notices into 10 structured dimensions (`ConfigDict(extra="forbid")`) with custom field validators.
-* 🧩 **Intelligent Long-Document Chunking:** Segments long circulars (> 7,000 characters) along paragraph boundaries and merges chunk extractions deterministically with conflict detection.
-* 🔢 **Pinecone Serverless Vector Store:** Synthesizes structured fields into integrated dense embeddings tagged with 4-digit academic years.
-* 🧠 **Query Understanding Layer:** Classifies user intent across 9 distinct categories, resolves temporal constraints, detects topic switches, and remembers student names.
-* 💬 **Multi-Turn Conversational Memory:** Maintains session state, active notice focus, ordinal selections (*"3rd one"*), and exact citation tracking for multi-document comparisons.
-* 🛡️ **Anti-Hallucination & Claim Verification:** Server-side validator checks generated claims against atomic fact references, rejecting fabricated figures, unsupported dates, or altered currencies.
-* ⏰ **Automated Cloud Notice Synchronization:** Serverless GitHub Actions cron (`17 */3 * * *`) orchestrates crawlers and updates with dynamic MongoDB Atlas IP authorization.
-* 🌐 **Interactive Web Application:** Modern React 18 UI featuring auto-linked URLs, direct PDF badges, real-time generation progress tracking, and verified sources drawer.
+## 2. System architecture
 
----
+Two independent workflows share the document database and search index. Ingestion runs as a scheduled batch; chat requests do not have to crawl the university site in real time.
 
-## 🏗️ System Architecture
-
-UniAI uses **two connected pipelines**: an automated notice-ingestion workflow and an on-demand conversational RAG workflow.
+### A. Notice ingestion and indexing
 
 ```mermaid
 flowchart LR
-    PORTAL["MAKAUT notice portal"] --> INGEST["Scheduled ingestion<br/>scraper → PDF/OCR → structured extraction"]
-    ACTIONS["GitHub Actions<br/>every 3 hours"] --> INGEST
-    INGEST --> MONGO[("MongoDB Atlas<br/>official notices")]
-    MONGO --> INDEX["Metadata + embedding indexing"]
-    INDEX --> PINECONE[("Pinecone<br/>vector search")]
-    STUDENT["Student"] --> UI["React + Vite UI"]
-    UI --> API["FastAPI chat API"]
-    API --> RAG["Conversational RAG<br/>intent + hybrid retrieval + evidence checks"]
-    RAG --> MONGO
-    RAG --> PINECONE
-    RAG --> API
+    A["MAKAUT notice portal"] --> B["Discover notices<br/>URL identity + PDF revision checks"]
+    S["GitHub Actions<br/>scheduled / manual"] --> B
+    B --> M[("MongoDB Atlas<br/>notice records")]
+    M --> C["Download PDF<br/>digital text / OCR"]
+    C --> D["LLM extraction<br/>Pydantic schema"]
+    D --> E{"Review required?"}
+    E -->|Yes| H["Human review CLI"]
+    H -->|Approved| M
+    E -->|No| M
+    M -->|Eligible processed records| I["Build retrieval text"]
+    I --> P[("Pinecone<br/>integrated embeddings")]
+    I -->|Index status| M
 ```
 
-**Explore the detailed, demo-friendly diagrams:** [**Ingestion pipeline + conversational RAG architecture →**](docs/architecture.md). This guide includes exact backend modules, source files, data flow, session persistence, and a video walkthrough.
+### B. Student question to sourced response
 
----
+```mermaid
+flowchart TD
+    U["Student"] --> F["React web client"]
+    F -->|POST /api/chat| A["FastAPI"]
+    A <-->|Session state| S[("MongoDB sessions")]
+    A --> Q["Intent, academic scope<br/>and follow-up resolution"]
+    Q -->|Previous notice| C["Selected evidence"]
+    Q -->|Date / latest notices| T["Chronological retrieval"]
+    Q -->|Topic search| R["Hybrid semantic + lexical retrieval"]
+    R --> P[("Pinecone")]
+    P --> M[("MongoDB notice records")]
+    R --> M
+    T --> M
+    M --> C
+    C --> G["Deterministic answer or Groq LLM"]
+    G --> V["Scope / evidence checks"]
+    V -->|Answer + sources| A
+    A --> F
+```
 
-## 🧩 Project Modules Breakdown
+See the [detailed architecture guide](docs/architecture.md) for the data flows and source-code entry points. The diagrams describe the implementation, not a claim of verified live infrastructure health.
 
----
+## 3. Engineering deep dive
 
-### 1️⃣ Module 1 — Automatic Notice Collection & Portal Monitoring
-* **Documentation:** [`backend/Module1/README.md`](backend/Module1/README.md)
-* **Objective:** Continuously monitors the official MAKAUT notice portal, discovers newly published circulars, generates deterministic cryptographic identifiers, and persists them into MongoDB.
-* **Key Components:**
-  - Crawls MAKAUT notice portal (`https://makautwb.ac.in/page.php?id=340`).
-  - Normalizes relative URLs with `urllib.parse.urljoin` and verifies official MAKAUT domains.
-  - Flags "NEW" circulars and assigns SHA-256 hashes (`notice_id`).
-  - Idempotent upserts via MongoDB `$setOnInsert` (preserving initial detection timestamps).
-  - In-place PDF revision monitoring (`_pdf_digest` with 25 MB safety limit) detecting circulars modified at the same URL.
+| Module | Responsibility | Key source files |
+| --- | --- | --- |
+| 1 — Acquisition | Official portal scraping, deduplication, PDF revision monitoring | [scrapper.py](backend/Module1/scrapper.py) |
+| 2 — Document intelligence | Download, text extraction, OCR, structured LLM output and review | [main.py](backend/Module2/main.py), [ocr.py](backend/Module2/ocr.py), [schema.py](backend/Module2/schema.py) |
+| 3 — Indexing | Retrieval representation, year metadata and vector upsert | [main.py](backend/Module3/main.py) |
+| 4 — Conversational RAG | Query interpretation, search, context, answer generation and evidence checks | [main.py](backend/Module4/main.py), [retrieve.py](backend/retrieve.py), [evidence.py](backend/Module4/evidence.py) |
+| 5 — Automation | Bounded synchronization, temporary Atlas access, review tooling | [sync_notices.py](backend/scheduler/sync_notices.py), [notice_sync.yml](.github/workflows/notice_sync.yml) |
+| 6 — Application | REST API, durable sessions, responsive chat and source display | [app.py](backend/app.py), [session_persistence.py](backend/session_persistence.py), [frontend](frontend/) |
 
----
+### 3.1 Detecting updates even when a notice URL stays the same
 
-### 2️⃣ Module 2 — Document Processing & Structured Information Extraction
-* **Documentation:** [`backend/Module2/README.md`](backend/Module2/README.md)
-* **Objective:** Transforms raw notice PDFs into clean, structured JSON intelligence through automated acquisition, dual text extraction, Pydantic schema validation, and LLM processing.
-* **Key Components:**
-  - Validates `%PDF-` magic bytes and deletes temporary files safely in `finally:` blocks.
-  - **Dual text extraction:** Direct digital text extraction via `pypdf` first; falls back cleanly to 300 DPI Tesseract OCR (`--oem 3 --psm 6`) with 1.5x contrast enhancement.
-  - Regex normalization: Font slant correction (`JJ` $\rightarrow$ `11 a.m.`), date space repair (`01.1 0.2026` $\rightarrow$ `01.10.2026`), and university logo trimming.
-  - Formats extractions into 10 strict dimensions with Pydantic V2 (`NoticeSchema`).
-  - Segments long notices (> 7,000 characters) into paragraph-aligned chunks (`split_text`) and merges outputs deterministically with conflict warnings.
-  - Dual LLM provider support: Local execution via **Ollama** (`qwen3:4b-instruct`) and cloud inference via **Groq** (`openai/gpt-oss-20b`).
-
----
-
-### 3️⃣ Module 3 — Knowledge Base & Pinecone Vector Storage
-* **Documentation:** [`backend/Module3/Readme.md`](backend/Module3/Readme.md)
-* **Objective:** Converts structured circulars from MongoDB into an integrated serverless vector knowledge base in Pinecone with academic year metadata.
-* **Key Components:**
-  - Filters notices with `status: "processed"` and excludes records flagged for human review.
-  - Synthesizes retrieval texts incorporating titles, summaries, dates, key points, and fees (`build_retrieval_text`).
-  - Extracts 4-digit academic and calendar years via regex for metadata filtering.
-  - Upserts vectors into the `uniai` index under the `notices` namespace using Pinecone integrated embeddings.
-  - Synchronizes indexing state (`pinecone_indexed: True`) and UTC timestamp back to MongoDB.
-
----
-
-### 4️⃣ Module 4 — Conversational RAG & Multi-Turn Student Assistant
-* **Documentation:** [`backend/Module4/README.md`](backend/Module4/README.md) | **Changelog:** [`backend/Module4/README_FIXES.md`](backend/Module4/README_FIXES.md)
-* **Objective:** Provides students with an interactive, context-aware AI assistant capable of answering complex university queries, maintaining multi-turn dialogue, and strictly grounding responses in official circulars.
-* **Key Components:**
-  - **Query Understanding (`query_understanding.py`):** 9-intent classification, topic-switch detection (`explicitly_changes_notice_topic`), and student identity/name memorization & correction.
-  - **Conversational Memory (`conversation_state.py`):** Multi-turn history, active notice focus, ordinal selections (*"3rd one"*), and exact cited answer records tracking.
-  - **Dual-Path Hybrid Retrieval (`retrieve.py`):** Chronological MongoDB for pure time queries; Pinecone dense vector search + Reciprocal Rank Fusion (RRF) lexical reranker + academic year & admission round filtering for semantic queries.
-  - **Anti-Hallucination & Claim Verification (`evidence.py`):** Server-side validator checks generated claims against atomic fact references, rejecting fabricated figures, unsupported dates, or altered currencies.
-  - **Academic Eligibility Guard:** Enforces compulsory subjects (Physics AND Mathematics) vs optional subjects.
-  - **Dual LLM Support:** Cloud acceleration via **Groq** (`llama-3.3-70b-versatile`) and local execution via **Ollama** (`qwen3:4b-instruct`).
-
----
-
-### 5️⃣ Module 5 — Automated Cloud Notice Scheduler (Phase 5)
-* **Documentation:** [`backend/scheduler/README.md`](backend/scheduler/README.md)
-* **Objective:** Serverless automated ingestion pipeline that runs every 3 hours in GitHub Actions to keep the knowledge base up to date with zero server maintenance costs.
-* **Key Components:**
-  - **Cron Execution (`.github/workflows/notice_sync.yml`):** Runs every 3 hours (`17 */3 * * *`) and on-demand.
-  - **Dynamic Atlas IP Authorization (`run_with_atlas_access.py`):** Discovers runner public IPv4, authenticates via MongoDB Atlas Admin API v2 OAuth, creates a temporary 60-minute access rule, executes sync, and cleans up the IP afterwards.
-  - **Resilient MAKAUT SSL Chain:** Fetches GlobalSign intermediate certificate, verifies its SHA-1 fingerprint (`431955E6E5DABE857F1336C02368E5495F143EED`), and injects it into Python's `REQUESTS_CA_BUNDLE`.
-  - **Batch Pipeline Orchestrator (`sync_notices.py`):** Coordinates discovery, in-place PDF revision checks, OCR & LLM extraction, and vector upserting.
-
----
-
-### 6️⃣ Module 6 — Full-Stack Web Application
-* **Documentation:** [`frontend/README.md`](frontend/README.md) | [`backend/README.md`](backend/README.md)
-* **Objective:** Deliver a modern, high-performance web application connecting students to official notices through an intuitive interface with verified link clickability.
-* **Key Components:**
-  - **FastAPI REST API (`backend/app.py`):** Endpoints `/api/chat` and `/health`, session state isolation, TTL-based session eviction, and LAN CORS support.
-  - **Interactive Markdown & Link Engine (`FormattedMessage.jsx`):** Parses raw URLs and Markdown links into styled, accessible links opening in new tabs. Distinguishes PDF circulars with document badges and preserves sequential ordered list numbers (`1.`, `2.`, `3.`, `4.`, `5.`) across multi-notice summaries.
-  - **Notice Documents Tray:** Quick-access chip strip under assistant messages listing all cited documents.
-  - **Real-Time Generation Progress Tracker:** Elapsed seconds timer with stage-based progress indicators.
-  - **Verified Sources Drawer:** Slide-over panel displaying cited circular titles, dates, and direct links.
-  - **Quick Portals Directory:** Instant links in Settings and Sidebar to MAKAUT Official Website, Exam Portal, and Notice Board.
-
----
-
-## 🛠️ Complete Technology Stack
-
-| Layer | Technology | Purpose |
-|---|---|---|
-| **Frontend Framework** | React 18, Vite | High-performance interactive user interface |
-| **Styling & Icons** | Tailwind CSS, Lucide Icons | Responsive modern layout, dark mode, accessible icons |
-| **Backend API Gateway** | FastAPI, Uvicorn | Asynchronous REST backend & session state management |
-| **Programming Language** | Python 3.9+ | Core backend logic across all pipeline modules |
-| **Web Scraping** | Requests, BeautifulSoup4 | Portal crawling, HTML parsing, URL resolution |
-| **Document Identification** | SHA-256 (`hashlib`) | Cryptographic notice deduplication & PDF change detection |
-| **Document Database** | MongoDB Atlas / PyMongo | Metadata, OCR raw text, and structured storage |
-| **PDF Processing & OCR** | `pypdf`, `pdf2image`, `pytesseract`, Pillow | Digital text extraction & 300 DPI OCR fallback |
-| **Data Validation** | Pydantic V2 | Strict JSON schema contracts (`extra="forbid"`) |
-| **LLM Inference Engines** | Groq | Ultra-fast cloud inference (Llama 3.3 70B) & private local execution (Qwen 3 4B) |
-| **Vector Database** | Pinecone Serverless (`uniai` / `notices`) | Vector knowledge base with integrated embeddings |
-| **Prompt Orchestration** | LangChain Core | RAG prompts, claim parsers, and evidence chaining |
-| **Cloud Automation** | GitHub Actions | Serverless scheduled cron jobs (`17 */3 * * *`) |
-| **Cloud Security** | Atlas Admin API v2 (OAuth) | Ephemeral runner IP authorization with 60m expiry |
-
----
-
-## 🗂️ Project Repository Structure
+A URL-derived identity and a content-derived fingerprint serve different purposes:
 
 ```text
-UniAi/
-├── assets/
-│   └── frontend-preview.png      # Web interface screenshot and display preview
-│
-├── backend/
-│   ├── app.py                    # FastAPI entry point (/api/chat, /health, CORS, session TTL)
-│   ├── retrieve.py               # Hybrid retrieval router (Pinecone semantic + MongoDB temporal)
-│   ├── test_phase5.py            # Complete offline unit & pipeline test suite (12/12 passing)
-│   ├── requirements-phase5.txt   # Lean dependencies for cloud CI/CD
-│   ├── README.md                 # Backend architecture overview
-│   │
-│   ├── Module1/
-│   │   ├── scrapper.py           # Automated MAKAUT notice scraper & PDF hash monitor
-│   │   └── README.md             # Module 1 documentation
-│   │
-│   ├── Module2/
-│   │   ├── main.py               # PDF downloader, chunking engine, lease manager & merger
-│   │   ├── ocr.py                # Dual extraction (PyPDF direct + 300 DPI Tesseract OCR fallback)
-│   │   ├── schema.py             # Pydantic V2 validation models (NoticeSchema)
-│   │   ├── prompt.py             # Extraction prompt & JSON output parser
-│   │   └── README.md             # Module 2 documentation
-│   │
-│   ├── Module3/
-│   │   ├── main.py               # Pinecone serverless vector indexer (integrated embeddings)
-│   │   ├── search.py             # Semantic search verification utility
-│   │   └── Readme.md             # Module 3 documentation
-│   │
-│   ├── Module4/
-│   │   ├── main.py               # Conversational orchestrator & interactive CLI
-│   │   ├── query_understanding.py# 9-intent classifier, topic switcher & heuristic parser
-│   │   ├── conversation_state.py # Multi-turn memory, active notice & user identity tracking
-│   │   ├── evidence.py           # Server-side claim validation, fact bundling & source formatting
-│   │   ├── prompt.py             # Anti-hallucination RAG prompt template
-│   │   ├── README.md             # Module 4 documentation
-│   │   └── README_FIXES.md       # Engineering changelog & reliability hardening
-│   │
-│   ├── scheduler/
-│   │   ├── sync_notices.py       # One-shot batch pipeline orchestrator
-│   │   ├── run_with_atlas_access.py # Temporary Atlas IP authorization wrapper
-│   │   ├── backfill_pdf_hashes.py # PDF checksum backfiller for legacy records
-│   │   ├── report_pdf_baselines.py # PDF audit and OCR quality baseline reporter
-│   │   ├── phase5_isolated_e2e_test.py # Ephemeral end-to-end integration test
-│   │   └── README.md             # Scheduler & Phase 5 documentation
-│   │
-│   └── tests/                    # Regression test suites
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── Composer.jsx      # Chat input with send button & keyboard shortcuts
-│   │   │   ├── FormattedMessage.jsx # Interactive URL linkifier, Markdown renderer & PDF detector
-│   │   │   ├── Sidebar.jsx       # Navigation drawer, history list & official portal link
-│   │   │   └── SourcePanel.jsx   # Slide-over official notice citations drawer
-│   │   ├── lib/
-│   │   │   ├── api.js            # FastAPI fetch client (180s timeout, URL normalization)
-│   │   │   └── storage.js        # LocalStorage helpers for chat history & theme
-│   │   ├── pages/
-│   │   │   ├── Chat.jsx          # Chat stream, progress tracker & direct links tray
-│   │   │   ├── History.jsx       # Conversation history management
-│   │   │   ├── Home.jsx          # Welcome page with prompt starter cards
-│   │   │   └── Settings.jsx      # Theme toggle & official university links directory
-│   │   ├── App.jsx               # Application layout & state management
-│   │   └── index.css             # Tailwind base & typography styles
-│   ├── package.json              # Frontend dependencies and scripts
-│   ├── vite.config.js            # Vite configuration
-│   └── README.md                 # Frontend documentation
-│
-├── .github/
-│   └── workflows/
-│       └── notice_sync.yml       # Scheduled GitHub Actions cron workflow
-│
-├── .env                          # Local backend credentials (ignored by git)
-├── .gitignore                    # Git exclusions
-├── requirements.txt              # Complete Python package dependencies
-└── Readme.md                     # Root project documentation
+notice_id  = SHA256(official_notice_url)
+pdf_sha256 = SHA256(downloaded_pdf_bytes)
 ```
 
----
+- A unique MongoDB index and idempotent upserts prevent duplicate records for the same URL.
+- The scheduler rechecks a bounded, oldest-checked-first sample of previously processed or review-pending PDFs.
+- When the content hash changes, the record returns to the processing queue, indexing state is reset and old review approvals are cleared. The same notice identity is retained.
+- Downloads are bounded to 25 MB and checked for the PDF signature. Failed checks are reported rather than silently treated as unchanged.
 
-## ⚙️ Quick Start Guide
+This is a deliberate trade-off: bounded revision checks reduce download workload, but cannot guarantee immediate detection of every changed notice.
 
-### 1. Environment Configuration
+### 3.2 Handling real university PDFs
 
-Create a `.env` file in the project root:
+Module 2 first attempts native text extraction with pypdf. If insufficient text is extracted, it renders pages at 300 DPI and runs Tesseract OCR with grayscale and contrast preprocessing. The extracted text is normalized before structured processing.
 
-```env
-# MongoDB Atlas
-MONGO_URI=mongodb+srv://<username>:<password>@cluster0.mongodb.net/?retryWrites=true&w=majority
+The Pydantic schema captures notice type, title, reference number, issue date, target audience, important dates, typed fees, action required, required documents, key points, issuing authority and summary. Missing fields remain missing rather than being inferred.
 
-# Pinecone Vector DB
-PINECONE_API_KEY=pcsk_...
+Text longer than 7,000 characters follows a chunking path with a 2,500-character target and deterministic merging. Long documents enter a manual review queue by default. Processing leases, retries and temporary-file cleanup help recover from interruptions.
 
-# LLM Provider: "groq" (cloud) or "ollama" (local)
-LLM_PROVIDER=groq
-GROQ_API_KEY=gsk_...
-GROQ_MODEL=llama-3.3-70b-versatile
+The ingestion extractor supports Groq (default model when selected: `openai/gpt-oss-20b`) or local Ollama (`qwen3:4b-instruct`). The scheduled workflow uses Groq. The chat answer pipeline currently uses Groq, not the local Ollama extractor.
 
-# If using local Ollama:
-# LLM_PROVIDER=ollama
-# OLLAMA_MODEL=qwen3:4b-instruct
-# OLLAMA_KEEP_ALIVE=30m
+### 3.3 Hybrid retrieval: choosing the right notice
+
+MongoDB is the canonical document store; Pinecone is a retrieval index, not the authority for facts. Module 3 creates one retrieval representation per eligible notice from structured title, summary, key points, document names, dates and fees. Pinecone generates integrated embeddings in index `uniai`, namespace `notices`.
+
+| Query type | Retrieval strategy |
+| --- | --- |
+| Latest / today / yesterday | Chronological MongoDB lookup |
+| Topic or natural-language question | Pinecone dense search, MongoDB lexical candidates and reranking |
+| Explicit year, session, issue date or admission topic | Scope-aware filtering and source selection |
+| Ordinal or active-notice follow-up | Reuse relevant conversation context |
+| Comparison | Resolve separately scoped supporting notices |
+
+The semantic route includes reciprocal rank fusion (RRF), bounded candidate retrieval and bulk hydration of vector matches from MongoDB. Academic scope checks help prevent substituting the wrong year, exam or admission process simply because its vector is similar.
+
+### 3.4 Grounding and answer reliability
+
+UniAI does not treat generated text as evidence. The answer pipeline builds server-side evidence references from selected notice records. For generated claims, the validator checks notice IDs, evidence references, numeric values, date months, currency, URLs and certain exam-specific terms against stored evidence. Specialized paths handle fees, documents and eligibility. Deterministic answers are preferred where supported; LLM classification is opt-in.
+
+When matching evidence is unavailable, the assistant can refuse to infer a requirement, report missing information, or request a more specific notice. Sources are returned as separate structured objects and rendered as clickable links.
+
+**Important limitation:** these structural and lexical checks reduce unsupported claims; they do not prove full semantic factuality or eliminate hallucinations. OCR errors and retrieval mistakes remain possible. Verify critical deadlines, fees and eligibility against the original official PDF.
+
+### 3.5 Conversation state and API resilience
+
+- MongoDB-backed sessions are the default when a MongoDB URI is configured; local development can use in-memory sessions.
+- Durable sessions retain bounded conversation text and notice IDs, not entire OCR records. The default context window is five turns, with up to 25 stored turns.
+- Per-conversation leases serialize durable requests across backend workers. Default expiry is six hours; the lease defaults to ten minutes.
+- Optional request IDs allow safe replay of a recent identical request instead of regenerating a duplicate turn. Reusing the same ID for a different question returns HTTP 409.
+- The API fails explicitly if durable storage is unavailable instead of quietly discarding context. Session IDs act as bearer secrets, not authenticated user accounts.
+
+Read [session persistence](backend/session_persistence.py), [query understanding](backend/Module4/query_understanding.py) and [conversation state](backend/Module4/conversation_state.py) for implementation details.
+
+## 4. Deployment and operating model
+
+| Component | Configuration |
+| --- | --- |
+| Web client | React 18, Vite, Tailwind CSS; Cloudflare Workers static-asset configuration in [wrangler.jsonc](frontend/wrangler.jsonc) |
+| Chat service | Python 3.11, FastAPI, Uvicorn; Render endpoint documented in the evaluation guide |
+| Document and session storage | MongoDB Atlas: `university_assistant` database |
+| Semantic search | Pinecone integrated embeddings |
+| Cloud inference | Groq, configurable `GROQ_MODEL` |
+| Ingestion | GitHub Actions, Tesseract, Poppler, Python worker |
+
+The configured ingestion cron is **`37 */3 * * *` (UTC)**, with manual dispatch also supported. The workflow uses concurrency control and a 25-minute job timeout. Each scheduled run is configured to process 3 notices, index up to 10 and recheck 3 existing PDF hashes. At eight scheduled runs per day, that is a nominal 24 processing slots and 24 revision checks per day, before failures, delays or backlog. These are configured capacities, not observed throughput.
+
+The job temporarily authorizes its runner's public IP in Atlas (60-minute expiry), attempts cleanup afterward, and uses a checked intermediate certificate to preserve TLS verification. Credentials stay in backend environment variables or GitHub Actions secrets.
+
+[Sync workflow](.github/workflows/notice_sync.yml) · [Scheduler guide](backend/scheduler/README.md) · [Workflow runs](https://github.com/FarhaN400/UniAi/actions)
+
+## 5. API reference
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Service status, local session count and source revision (when configured) |
+| POST | `/api/chat` | Submit a question and optional conversation/request IDs |
+| GET | `/docs` | FastAPI interactive OpenAPI documentation |
+
+Example local request:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"Show the latest 3 notices","conversation_id":"a4a69790-03bc-442a-9063-81108537dbd0","request_id":"request-1"}'
 ```
 
-Create a `.env` file in the `frontend/` directory:
+The conversation ID above is illustrative. Generate a fresh unpredictable UUID per real conversation and a new request ID per user message; reuse the latter only when retrying that message.
 
-```env
-VITE_API_BASE_URL=http://localhost:8000
+The response contract is `answer: string`, `sources: array` (each with title, URL and date when available) and `conversation_id: string`. A question may contain up to 2,000 characters. A successful HTTP response is not by itself proof of answer accuracy.
+
+## 6. Run locally
+
+**Prerequisites:** Python 3.11, Node.js 22 (as used by frontend CI), npm, MongoDB access, a Pinecone integrated-embedding index named `uniai` with text field mapping `text`, and a Groq API key. Real answers require an ingested knowledge base. Use your own development resources; never use production credentials for experiments.
+
+### Backend
+
+```bash
+git clone https://github.com/FarhaN400/UniAi.git
+cd UniAi
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements-api.txt
 ```
 
----
+Create a git-ignored `.env` at the repository root with your own values:
 
-### 2. Start the Backend API
-
-From the project root, activate your virtual environment and launch `uvicorn`:
+```dotenv
+MONGO_URI=your_mongodb_connection_uri
+PINECONE_API_KEY=your_pinecone_key
+GROQ_API_KEY=your_groq_key
+GROQ_MODEL=openai/gpt-oss-20b
+UNIAI_SESSION_STORAGE=mongo
+# Optional: comma-separated deployed frontend origins
+# UNIAI_CORS_ORIGINS=https://your-frontend.example
+```
 
 ```bash
 cd backend
-uvicorn app:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn app:app --env-file ../.env --host 127.0.0.1 --port 8000
 ```
 
-The API will be live at:
-- **API URL:** `http://127.0.0.1:8000`
-- **Interactive Swagger Docs:** `http://127.0.0.1:8000/docs`
-- **Health Check:** `http://127.0.0.1:8000/health`
+For local-only session state, set `UNIAI_SESSION_STORAGE=memory`. The retrieval service still needs its database/index credentials. Check `http://127.0.0.1:8000/health` before opening the frontend.
 
----
+### Frontend
 
-### 3. Start the React Frontend
-
-In a new terminal window:
+In another terminal, from the repository root:
 
 ```bash
 cd frontend
-npm install
+npm ci
+cp .env.example .env
+# Set VITE_API_BASE_URL=http://127.0.0.1:8000 in frontend/.env
 npm run dev
 ```
 
-Open your browser to:
-- **Local Application:** `http://localhost:5173`
-- **Network / Mobile Access:** `http://<your-lan-ip>:5173`
+Open [http://localhost:5173](http://localhost:5173). Leaving the API base URL empty enables an explicitly labelled frontend-only demo mode, not real university Q&A. Run `npm run build` to create deployable static assets.
 
----
+### Populate the knowledge base
 
-### 4. Running Pipeline Modules Manually
-
-If you wish to scrape new circulars, re-run OCR, or update vector indices manually:
+From the repository root with the Python environment active, install Tesseract and Poppler (for example, `brew install tesseract poppler` on macOS or `sudo apt-get install tesseract-ocr poppler-utils` on Ubuntu).
 
 ```bash
-# Step 1: Scrape new notices from MAKAUT portal
-python3 backend/Module1/scrapper.py
-
-# Step 2: Download PDFs, run direct extraction / OCR, and structure data
-python3 backend/Module2/main.py
-
-# Step 3: Build retrieval representations and index into Pinecone
-python3 backend/Module3/main.py
-
-# Step 4: Run CLI Assistant (optional)
-python3 backend/Module4/main.py
+python -m pip install -r backend/requirements-phase5.txt
+export LLM_PROVIDER=groq
+python backend/scheduler/sync_notices.py
+python backend/scheduler/review_notices.py --help
 ```
 
----
+Ensure your machine is authorized in Atlas and the index exists before running sync. The operation downloads real notices, writes records/vectors and may consume inference quota. For local extraction with Ollama, install and run Ollama, pull `qwen3:4b-instruct`, and set `LLM_PROVIDER=ollama`; the chat API still needs Groq. See the [review and scheduler documentation](backend/scheduler/README.md) for approval and cloud access setup.
 
-### 5. Running Automated Cloud Sync (Phase 5)
+## 7. Testing, evaluation and quality
 
-Run the full end-to-end sync job with dynamic Atlas IP authorization:
+The repository includes regression suites for academic scope, document evidence, fee evidence, source routing, release guards and conversation behavior. Frontend tests cover retry handling and source attribution. Cloud integration and scheduled ingestion are separate workflows.
+
+Representative offline regression commands (from the repository root):
 
 ```bash
-python3 backend/scheduler/run_with_atlas_access.py
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_release_guard.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_academic_scope.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_document_evidence.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_fee_evidence.py' -v
+
+cd frontend
+node --test tests/retry.test.mjs tests/sources.test.mjs
+npm run build
 ```
 
-Or trigger the workflow directly in **GitHub Actions** via the **Run workflow** button.
+### Real-world evaluation
 
----
+The [50-question evaluation suite](backend/evaluation/) covers nine categories: retrieval, dated/recent notices, deadlines and academic sessions, fees and eligibility, required documents, multi-turn follow-ups, comparisons, missing information and out-of-scope requests. It records answer text, sources, HTTP status and response duration, with fields for human verdicts.
 
-### 6. Running Test Suites
+The runner requires an explicit live opt-in and can verify the deployed Git revision before sending requests. Follow the [evaluation guide](backend/evaluation/README.md); compare each answer against the original official PDFs rather than relying on HTTP success or valid URLs alone.
 
-Run the complete regression and offline unit test suite:
+| Quality metric | How to establish it |
+| --- | --- |
+| Retrieval Recall@k / MRR | Label relevant official notices for each query; measure candidate rankings |
+| Citation precision | Verify whether each returned source actually supports the answer |
+| Claim factuality | Manually grade dates, numbers, requirements and statements against PDFs |
+| Abstention quality | Measure unsupported questions answered safely vs unnecessarily refused |
+| Latency and freshness | Record p50/p95 response duration and publication-to-index delay |
 
-```bash
-python3 backend/test_phase5.py
-```
+These are proposed measurement criteria, not published performance results. This README does not claim a 50/50 score, zero hallucinations, specific response latency or a measured uptime.
 
-All 12 tests validate deduplication, in-place PDF revision detection, lease recovery, OCR fallback, Pydantic contracts, and GitHub Actions workflow integrity.
+## 8. Custom GPT research
 
----
+Alongside the deployed RAG system, UniAI contains a separate PyTorch decoder-only GPT implementation intended to explore model ownership and future task specialization. It is **not** the model currently serving the chat API.
 
-## 👨‍💻 Author & Acknowledgments
+| Small GPT profile | Configuration |
+| --- | --- |
+| Parameters | 29,019,136 |
+| Vocabulary | 50,257 GPT-2 BPE tokens |
+| Context length | 512 tokens |
+| Embedding width | 256 |
+| Transformer blocks / attention heads | 4 / 4 |
+| Dropout | 0.1 |
 
-**Farhan Akhtar**  
-B.Tech — Computer Science & Engineering  
-Maulana Abul Kalam Azad University of Technology (MAKAUT), West Bengal  
+Implemented components include token and learned position embeddings, causal multi-head self-attention, LayerNorm, residual blocks, GELU feed-forward layers, next-token datasets, autoregressive generation, checkpoint metadata and independent specialization factories.
 
----
-
-> 🚀 **Building an AI academic companion that doesn't just guess — it retrieves, grounds, and reasons over official university records with verified, clickable citations.**
-
-## Custom GPT foundation
-
-The independent Python package in `llm/` implements the common decoder for future MAKAUT document structuring, query understanding and answer generation. This phase covers random initialization, synthetic architecture tests and inference. The existing application has its own model integration.
-
-| Location | Contents |
-|---|---|
-| `llm/config`, `llm/utils` | Validated profiles, device selection and seeds |
-| `llm/tokenizer`, `llm/data` | GPT-2 BPE, local text and next-token batches |
-| `llm/model`, `llm/generation` | Decoder layers and autoregressive inference |
-| `llm/checkpoint`, `llm/specialization`, `llm/scripts` | State dictionaries, independent copies and command-line tools |
-| `tests/llm`, `notebooks`, `docs` | Verification suite, validation notebook and technical guides |
-
-From the repository root, in Python 3.11 or compatible:
+The repository includes an [architecture validation notebook](notebooks/architecture_validation.ipynb), a [WikiText-2 Apple Silicon training notebook](notebooks/wikitext2_mac.ipynb) and a [WikiText-103 continuation notebook](notebooks/wikitext103_mac.ipynb). The latter notebooks describe resumable pretraining experiments; their presence does not establish a released, validated pretrained checkpoint or production integration.
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
+# From the repository root, in a suitable Python environment
 python -m pip install -r requirements-llm.txt
 python -m llm.scripts.inspect_model
 python -m llm.scripts.initialize_model --output checkpoints/base_gpt/model.pth
@@ -412,6 +316,69 @@ python -m llm.scripts.test_generation --prompt "University examination" --max-ne
 python -m pytest tests/llm -q -rs
 ```
 
-Initialization writes a randomly initialized snapshot to the specified file. Use a fresh path to retain earlier snapshots. The first tokenizer initialization caches the GPT-2 encoding assets and requires internet access. For an offline session, populate and reuse a directory selected through `TIKTOKEN_CACHE_DIR`. Random text is expected until pretraining.
+Initialization creates random weights; use a fresh checkpoint path to avoid overwriting prior work. The tokenizer may require an initial internet download. Random-model generation is an architecture demonstration, not a factual assistant. Training data and large checkpoints are managed separately.
 
-The next phase will select and split a general corpus, implement Colab pretraining and evaluate a common base checkpoint. Separate fine-tuning runs can then specialize independent copies for the three tasks. See the [architecture](docs/LLM_ARCHITECTURE.md), [book source map](docs/BOOK_REFERENCES.md), [Colab setup](docs/COLAB_SETUP.md) and [validation notebook](notebooks/architecture_validation.ipynb).
+[GPT architecture and mathematics](docs/LLM_ARCHITECTURE.md) · [Book references](docs/BOOK_REFERENCES.md) · [Colab setup](docs/COLAB_SETUP.md) · [Checkpoint guide](checkpoints/README.md)
+
+## 9. Repository map
+
+```text
+UniAi/
+├── assets/                  # Interface screenshot
+├── backend/
+│   ├── Module1/             # Notice discovery and PDF hashing
+│   ├── Module2/             # OCR, extraction, validation and processing
+│   ├── Module3/             # Vector indexing
+│   ├── Module4/             # RAG, query understanding and evidence
+│   ├── app.py               # FastAPI
+│   ├── retrieve.py          # Hybrid retrieval and academic filters
+│   ├── session_persistence.py
+│   ├── scheduler/           # Sync, review and audit utilities
+│   ├── evaluation/          # 50-question opt-in live evaluation
+│   └── tests/               # Backend regression tests
+├── frontend/                # React interface, API client and tests
+├── llm/                     # Independent GPT research implementation
+├── notebooks/               # Architecture and pretraining experiments
+├── tests/llm/               # Model-level tests
+├── checkpoints/             # Checkpoint conventions
+├── docs/                    # Architecture and model documentation
+├── .github/workflows/       # Scheduled ingestion and quality checks
+└── Readme.md
+```
+
+## 10. Design decisions, limitations and next steps
+
+| Decision | Benefit | Trade-off / next improvement |
+| --- | --- | --- |
+| Scheduled ingestion instead of live crawling | Separates query latency from document processing | Monitor backlog, publication-to-index lag and changed PDF detection |
+| Structured notice records + vector index | Supports exact facts, filters and semantic matching | Evaluate retrieval coverage and stale-index handling |
+| OCR fallback and human review | Handles scanned notices and uncertain long-document merges | Benchmark extraction accuracy, especially tables and mixed PDFs |
+| Deterministic answers + evidence checks | Reduces unsupported facts and unnecessary model calls | Add labelled semantic entailment and citation evaluation |
+| Durable leased sessions | Preserves context and handles concurrent workers | Add authenticated ownership, rate limiting and privacy controls before wider rollout |
+
+Additional roadmap opportunities (not current features): expand to other universities through configurable adapters and isolated indexes; build an administrative review interface; add ingestion health metrics and alerts; establish reproducible cost/latency baselines; evaluate task-specific GPT models for extraction, intent understanding and grounded generation before integration.
+
+Current coverage is limited to available MAKAUT notices. External service quotas, hosting cold starts, changed portal markup and OCR quality can affect results. The current bearer-ID session model is not a substitute for authentication or a full security audit.
+
+## 11. Documentation and feedback
+
+| Guide | Read more |
+| --- | --- |
+| Notice acquisition | [Module 1](backend/Module1/README.md) |
+| Document processing | [Module 2](backend/Module2/README.md) |
+| Vector knowledge base | [Module 3](backend/Module3/Readme.md) |
+| Conversational RAG | [Module 4](backend/Module4/README.md) · [Reliability fixes](backend/Module4/README_FIXES.md) |
+| Operations and deployment | [Scheduler](backend/scheduler/README.md) · [Frontend](frontend/README.md) |
+| Reliability and evaluation | [Evaluation guide](backend/evaluation/README.md) · [GitHub Actions](https://github.com/FarhaN400/UniAi/actions) |
+
+Feedback is welcome, particularly on retrieval relevance, citation accuracy, OCR reliability, session isolation and scalable ingestion. For a reproducible issue, include a question, the expected official source, the actual behavior and the backend revision if available. Do not include secrets, private conversation IDs or personal student information.
+
+## Author
+
+**Farhan Akhtar** — B.Tech Computer Science & Engineering, MAKAUT, West Bengal.
+
+[GitHub profile](https://github.com/FarhaN400) · [UniAI web app](https://uniai.imfarhan-kol.workers.dev/)
+
+---
+
+*UniAI is an independent educational project. The official university circular remains the authoritative source for academic decisions.*
