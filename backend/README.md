@@ -1,103 +1,128 @@
-# ⚙️ UniAI Backend — Architecture & Services
+# UniAI backend — APIs, ingestion and retrieval services
 
-> **University AI Assistant (UniAI) — MAKAUT**  
-> High-performance Python backend powering automated notice ingestion, OCR extraction, Pinecone vector search, multi-turn conversational RAG, and isolated session management.
+[Product README](../Readme.md) · [Architecture diagrams](../docs/architecture.md) · [Frontend](../frontend/README.md)
 
----
+## Service boundaries
 
-## 🏗️ Architecture Overview
+The backend separates scheduled ingestion (write workload) from interactive student queries (read and inference workload). MongoDB stores the authoritative processed notices and session state; Pinecone stores search representations.
 
-**Visual data-flow diagrams:** [**Automated notice ingestion + student-query RAG flow**](../docs/architecture.md). These Mermaid diagrams show how GitHub Actions, the scraper, OCR/LLM extraction, MongoDB Atlas, Pinecone, FastAPI, session storage, and evidence verification connect.
+| Component | Source | Documentation |
+| --- | --- | --- |
+| Discovery and revisions | [Module1/scrapper.py](Module1/scrapper.py) | [Module 1](Module1/README.md) |
+| PDF extraction and validation | [Module2/main.py](Module2/main.py) | [Module 2](Module2/README.md) |
+| Vector indexing | [Module3/main.py](Module3/main.py) | [Module 3](Module3/Readme.md) |
+| Conversational RAG | [Module4/main.py](Module4/main.py), [retrieve.py](retrieve.py) | [Module 4](Module4/README.md) |
+| Scheduled ingestion | [scheduler/sync_notices.py](scheduler/sync_notices.py) | [Scheduler](scheduler/README.md) |
+| HTTP gateway and sessions | [app.py](app.py), [session_persistence.py](session_persistence.py) | This guide |
+| Evaluation | [evaluation/run_50.py](evaluation/run_50.py) | [Evaluation](evaluation/README.md) |
 
-The UniAI backend coordinates the complete pipeline from university portal monitoring to real-time conversational serving:
-
-```text
-backend/
-├── app.py                    # FastAPI gateway (/api/chat, /health, CORS, session TTL)
-├── retrieve.py               # Dual-path retrieval (Pinecone vector + MongoDB chronological)
-│
-├── Module1/                  # Web Scraper & Portal Monitor
-│   ├── scrapper.py           # MAKAUT crawler, SHA-256 deduplication & PDF hash monitor
-│   └── README.md             # Module 1 documentation
-│
-├── Module2/                  # Document Processing & Structured Extraction
-│   ├── main.py               # Batch processor, PDF downloader, chunker & lease manager
-│   ├── ocr.py                # Dual extraction (PyPDF direct + 300 DPI Tesseract OCR fallback)
-│   ├── schema.py             # Pydantic V2 validation models (NoticeSchema)
-│   ├── prompt.py             # Structured extraction prompt & JSON output parser
-│   └── README.md             # Module 2 documentation
-│
-├── Module3/                  # Knowledge Base & Pinecone Vector Store
-│   ├── main.py               # Pinecone serverless vector upsert (integrated embeddings)
-│   ├── search.py             # Semantic search verification CLI utility
-│   └── Readme.md             # Module 3 documentation
-│
-├── Module4/                  # Conversational RAG & Student Assistant
-│   ├── main.py               # Assistant orchestrator & interactive CLI
-│   ├── conversation_state.py # Multi-turn memory, active notice & user identity tracking
-│   ├── query_understanding.py# 9-intent classifier & topic-switch detection
-│   ├── evidence.py           # Server-side claim validation & anti-hallucination checks
-│   ├── prompt.py             # LangChain anti-hallucination generation prompt
-│   ├── README.md             # Module 4 documentation
-│   └── README_FIXES.md       # Engineering changelog & reliability hardening
-│
-├── scheduler/                # Automated Notice Synchronization (Phase 5)
-│   ├── sync_notices.py       # One-shot batch pipeline orchestrator
-│   ├── run_with_atlas_access.py # Temporary Atlas IP authorization wrapper
-│   ├── backfill_pdf_hashes.py # PDF checksum backfiller for legacy records
-│   ├── report_pdf_baselines.py # PDF audit and OCR quality baseline reporter
-│   ├── phase5_isolated_e2e_test.py # Ephemeral end-to-end integration test
-│   └── README.md             # Scheduler & Phase 5 documentation
-│
-├── tests/                    # Regression test suites
-├── test_phase5.py            # Complete offline unit & pipeline test suite (12/12 passing)
-└── requirements-phase5.txt   # Lean dependencies for cloud CI/CD
+```mermaid
+flowchart LR
+  W["GitHub Actions worker"] --> D[("MongoDB notices")]
+  D --> V[("Pinecone")]
+  C["React client"] --> A["FastAPI"]
+  A --> R["RAG + evidence"]
+  R --> D
+  R --> V
+  A <--> S[("MongoDB sessions")]
+  R --> A
 ```
 
----
+## Runtime setup
 
-## 🚀 Quick Start
+Python 3.11. Use separate dependency sets for the API and ingestion worker.
 
-### 1. Configure `.env` in Project Root
-
-```env
-MONGO_URI=mongodb+srv://<username>:<password>@cluster0.mongodb.net/?retryWrites=true&w=majority
-PINECONE_API_KEY=pcsk_...
-
-# LLM Provider: "groq" (cloud) or "ollama" (local)
-LLM_PROVIDER=groq
-GROQ_API_KEY=gsk_...
-GROQ_MODEL=llama-3.3-70b-versatile
+```bash
+# Repository root
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements-api.txt
 ```
 
-### 2. Run the FastAPI REST Server
+Create an ignored root .env:
+
+```dotenv
+MONGO_URI=your_development_mongodb_uri
+PINECONE_API_KEY=your_key
+GROQ_API_KEY=your_key
+GROQ_MODEL=openai/gpt-oss-20b
+UNIAI_SESSION_STORAGE=mongo
+```
+
+Provision the integrated embedding index uniai (text field mapping text) and ingest notices using the scheduler. Do not reuse production credentials in local experiments.
 
 ```bash
 cd backend
-uvicorn app:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn app:app --env-file ../.env --host 127.0.0.1 --port 8000
 ```
 
-- **Interactive API Docs:** `http://127.0.0.1:8000/docs`
-- **Health Check:** `http://127.0.0.1:8000/health`
+Swagger: http://127.0.0.1:8000/docs. Health: http://127.0.0.1:8000/health.
 
-### 3. Run Pipeline Modules Manually
+## REST API contract
+
+| Endpoint | Behavior |
+| --- | --- |
+| GET /health | status, service, active_sessions (local registry), revision |
+| POST /api/chat | question, optional conversation_id and request_id in; answer, sources, conversation_id out |
+| GET /docs | Interactive API schema |
+
+Question length is 1–2,000 characters; optional IDs are 1–128 characters matching alphanumerics, underscores and hyphens. Create unpredictable conversation IDs and fresh request IDs. Retain the same request ID only for retries of the identical question.
+
+```json
+{
+  "question": "Show the latest 3 notices",
+  "conversation_id": "a4a69790-03bc-442a-9063-81108537dbd0",
+  "request_id": "request-1"
+}
+```
+
+Illustrative response shape (not a real notice answer):
+
+```json
+{
+  "answer": "I could not find this information in the available university notices.",
+  "sources": [],
+  "conversation_id": "a4a69790-03bc-442a-9063-81108537dbd0"
+}
+```
+
+When present, each source contains title, url and date. FastAPI validation errors return 422; conflicting or busy durable sessions can return 409; unavailable durable storage/service returns 503. In-memory chat failures can return 500.
+
+## State persistence and concurrency
+
+| Setting | Default |
+| --- | --- |
+| UNIAI_SESSION_STORAGE | mongo if MONGO_URI exists; otherwise memory |
+| UNIAI_SESSION_TTL_SECONDS | 21600 (6 hours) |
+| UNIAI_SESSION_LEASE_SECONDS | 600 (10 minutes) |
+| UNIAI_MAX_SESSIONS | 500 (in-memory registry) |
+| UNIAI_CORS_ORIGINS | Additional comma-separated origins |
+| UNIAI_GROQ_TIMEOUT | 18 seconds per configured model call |
+
+MongoDB uses university_assistant.uniai_chat_sessions with an expiry index and a lease token per session. Snapshots contain bounded history, notice references and a cache of up to 15 recent requests. Restore resolves records from MongoDB rather than duplicating OCR text. A lease serializes concurrent requests across workers; expired leases can be reclaimed. Mongo failures do not silently fall back to memory.
+
+The memory mode uses per-conversation locks and TTL/LRU eviction. The health revision comes from RENDER_GIT_COMMIT or UNIAI_BUILD_SHA, or unknown; it is not a full dependency health probe.
+
+## Ingestion and testing
+
+From repository root, install Tesseract/Poppler and backend/requirements-phase5.txt before running:
 
 ```bash
-# 1. Scrape latest notices
-python3 backend/Module1/scrapper.py
-
-# 2. Extract structured data via OCR + LLM
-python3 backend/Module2/main.py
-
-# 3. Index processed notices into Pinecone
-python3 backend/Module3/main.py
-
-# 4. Interactive CLI Assistant
-python3 backend/Module4/main.py
+python backend/scheduler/sync_notices.py
 ```
 
-### 4. Run Test Suites
+This writes to configured data services and may consume model quota. See [scheduler operations](scheduler/README.md) for review, limits and isolated integration tests.
+
+Representative offline commands:
 
 ```bash
-python3 backend/test_phase5.py
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_release_guard.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_document_evidence.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_fee_evidence.py' -v
 ```
+
+Additional regression commands are in the [reliability guide](Module4/README_FIXES.md); CI configuration is in [.github/workflows](../.github/workflows/). The opt-in live evaluation needs a deployed revision and human source review.
+
+## Operational boundaries
+
+Session IDs are bearer secrets, not user authentication. The API includes CORS restrictions, request bounds and storage controls, but is not a comprehensive security or load-tested service. Keep keys server-side, restrict access to deployment resources, and add authenticated ownership/rate limits before broad rollout. The separate [GPT research package](../docs/LLM_ARCHITECTURE.md) is not part of serving the current RAG API.

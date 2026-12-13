@@ -1,4 +1,6 @@
-# UniAI — Final 50-question evaluation
+# UniAI — 50-question evaluation and release verification
+
+[Project overview](../../Readme.md) · [RAG implementation](../Module4/README.md) · [Regression guide](../Module4/README_FIXES.md)
 
 This folder contains the 50-question evaluation promised after fixing the
 original 12 issues. The questions cover nine categories: retrieval (8),
@@ -85,3 +87,22 @@ CI runs synthetic unit tests without network/model quota. The full live
 evaluation must be initiated intentionally after deployment, then reviewed
 against the original university PDFs. A 50/50 HTTP success rate does not
 establish factual accuracy.
+
+
+## Proposed measurement protocol
+
+Use a versioned question set and manually labelled relevant notice IDs/URLs and reference facts. Save the code revision, dataset snapshot/date, inference model and run conditions. Separate retrieval-only diagnostics from end-to-end answers.
+
+| Metric | Definition / interpretation |
+| --- | --- |
+| Recall@k | Relevant labelled notices in top k divided by all labelled relevant notices |
+| MRR | Mean reciprocal rank of the first relevant notice; zero if none |
+| Citation precision | Supporting returned citations divided by all returned citations, graded against the question and answer |
+| Claim factuality | Supported checkable claims divided by all checkable claims |
+| Abstention quality | Correct abstentions on unanswerable questions, plus unnecessary abstentions on answerable questions |
+| Latency | p50/p95 of completed requests; report failures/timeouts separately |
+| Freshness | Publication-to-index or revision-to-reindex lag; requires separate ingestion timestamps |
+
+These are recommended metrics, not scores already produced by the runner. Retrieval rankings and claim-level labels require additional instrumentation or human review. A cited source can be official and still be irrelevant. For multi-turn evaluation, also verify that each answer uses the correct active notice and does not inherit unrelated citations.
+
+Report numerator, denominator, exclusions and failure categories. Do not combine failed requests, abstentions and factual errors into an unexplained single accuracy number. Keep result files with reproducible run metadata; remove private conversation IDs and sensitive data before publishing. No live run or accuracy score is asserted here.

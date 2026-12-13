@@ -1,300 +1,76 @@
-# 📚 Module 3 — Knowledge Base & Pinecone Vector Storage
+# Module 3 — Semantic knowledge base and vector indexing
 
-> **University AI Assistant (UniAI) — MAKAUT**  
-> Vectorizing structured university intelligence, Pinecone integrated embedding indexing, year-aware metadata tagging, and MongoDB synchronization.
+[Project overview](../../Readme.md) · [Previous: extraction](../Module2/README.md) · [Next: conversational RAG](../Module4/README.md)
 
-Module 3 converts the structured JSON intelligence produced by **Module 2** into a high-performance vector knowledge base in **Pinecone**. It queries verified processed circulars from MongoDB, synthesizes a retrieval-optimized text representation capturing critical dates, fees, actions, and key points, indexes them with year-aware metadata into Pinecone's serverless vector store, and synchronizes the indexing state back into MongoDB.
+## Purpose
 
----
+Module 3 bridges structured MongoDB notices and Pinecone semantic search. It builds one retrieval representation per eligible notice and uses Pinecone's integrated embeddings. MongoDB remains the authoritative record store; vector similarity is a candidate-generation signal, not factual evidence.
 
-## 🎯 Key Objectives
+```mermaid
+flowchart LR
+  A[("MongoDB processed notices")] --> B["Quality and index filter"]
+  B --> C["Build retrieval text"]
+  C --> D["Attach ID, title, URL, type, year"]
+  D --> E[("Pinecone uniai / notices")]
+  E -->|Successful upsert| F["Conditional MongoDB index flag"]
+```
 
-1. **Semantic Vector Knowledge Layer:** Enables semantic search over official university notices, allowing students to retrieve circulars based on conceptual intent rather than rigid keyword matching.
-2. **Comprehensive Retrieval Text Construction (`build_retrieval_text`):** Aggregates notice title, category, summary, required actions, all key points, start/last dates, and official fee amounts into an information-dense text representation.
-3. **Year-Aware Metadata Tagging (`extract_year`):** Extracts 4-digit academic and calendar years (e.g. `2025`, `2026`) from issue dates and titles, tagging records in Pinecone to support strict temporal filtering in Module 4.
-4. **Integrated Pinecone Embeddings:** Leverages Pinecone's serverless `upsert_records` API, which automatically embeds the document text into dense vectors upon ingestion.
-5. **Quality-Controlled Ingestion:** Filters out circulars flagged for human review (`quality_review_required: True`), indexing only thoroughly validated structured notices.
-6. **Idempotent Synchronization:** Tracks `pinecone_indexed: True` and timestamp in MongoDB, preventing duplicate upserts while providing complete reindexing capabilities (`reindex=True`).
+## Source files
 
----
+- [main.py](main.py): builds retrieval text, extracts year metadata, upserts vectors and records indexing status.
+- [search.py](search.py): standalone semantic-search diagnostic, deduplicating returned hits by normalized title.
+- [../retrieve.py](../retrieve.py): production hybrid retrieval and record hydration; distinct from the diagnostic script.
 
-## 🏗️ Architecture & Data Flow
+## Retrieval representation
+
+The text combines structured title, notice type, summary, action required, key points, required documents, start/last dates and labelled fee amount. Empty values are omitted. Example (illustrative, not an official notice):
 
 ```text
-                  MongoDB: university_documents
-              (status: "processed", quality_review != true)
-                                │
-                                ▼
-                   Fetch Eligible Documents
-             (query: pinecone_indexed is false/missing)
-                                │
-                                ▼
-                     build_retrieval_text()
-              - Title & Notice Type
-              - Executive Summary & Action Required
-              - All Key Points
-              - Start & Last Dates (Deadlines)
-              - Official Fees (Amount & Currency)
-                                │
-                                ▼
-                        extract_year()
-              (Regex: 20xx from issue_date or title)
-                                │
-                                ▼
-                    Construct Pinecone Record
-              { id, text, title, notice_type, url, year }
-                                │
-                                ▼
-                 Pinecone Serverless Index (uniai)
-                   Namespace: "notices"
-              (index.upsert_records with integrated embeddings)
-                                │
-                                ▼
-                    Update MongoDB Document
-              - pinecone_indexed: True
-              - pinecone_indexed_at: UTC timestamp
-                                │
-                                ▼
-                   Verified Semantic Knowledge Base
-                    (Ready for Module 4 RAG Pipeline)
+Illustrative admission reporting notice
+Admission
+Candidates should follow the reporting instructions.
+Required document: [document explicitly named in source]
+Last date: [date from source]
+Application fee: [amount from source]
 ```
 
----
+This design helps natural-language questions match relevant notices even without exact titles. It does not embed every page or guarantee coverage of every fact; raw text remains in MongoDB.
 
-## 🧠 Retrieval Text Construction (`build_retrieval_text`)
+## Index contract
 
-The text representation indexed into Pinecone is engineered to maximize retrieval relevance for student queries:
+| Item | Configuration |
+| --- | --- |
+| Index | uniai |
+| Namespace | notices |
+| Embedding | Pinecone integrated text embedding |
+| Text field mapping | text |
+| Record ID | notice_id (stable URL-derived hash) |
+| Metadata | title, notice_type, url, optional year |
 
-```python
-def build_retrieval_text(notice):
-    sd = notice.get("structured_data") or {}
+The year is extracted from structured issue_date, falling back to structured title. This is a calendar/year hint, not a complete academic-session classifier. The production retriever also applies scope checks against document content.
 
-    parts = [
-        sd.get("title"),
-        sd.get("notice_type"),
-        sd.get("summary"),
-        sd.get("action_required"),
-    ]
+## Idempotency and quality gate
 
-    # Include key points
-    key_points = sd.get("key_points") or []
-    parts.extend(key_points)
+The indexer accepts processed notices with structured objects and excludes records with quality_review_required=true. Normally it skips records already marked indexed. Reindexing is supported by the Python function parameter.
 
-    # Include important dates
-    dates = sd.get("important_dates") or {}
-    if dates.get("start_date"):
-        parts.append(f"Start date: {dates['start_date']}")
-    if dates.get("last_date"):
-        parts.append(f"Last date: {dates['last_date']}")
+An upsert uses the same stable ID for an updated notice. After Pinecone succeeds, a conditional MongoDB update matches the record ID, processed status, PDF digest and review flag. If the source changed during indexing, the flag is not set; a later run must repair the vector. This is not a distributed transaction across MongoDB and Pinecone.
 
-    # Include fees
-    fees = sd.get("fees") or {}
-    if fees.get("amount") is not None:
-        amount = fees["amount"]
-        currency = fees.get("currency") or ""
-        parts.append(f"Fee: {amount} {currency}".strip())
+## Setup and execution
 
-    return "\n".join(
-        str(part).strip()
-        for part in parts
-        if part is not None and str(part).strip()
-    )
-```
-
-### Example Generated Retrieval Text:
-```text
-Notice Regarding Semester Examination Form Fill-up 2026
-Examination
-Official notification regarding online examination form submission and fee payment for upcoming semester examinations.
-Submit exam form online and pay fee before deadline.
-Online portal opens on 16 September 2026.
-Last date of submission without late fine is 30 September 2026.
-Admit cards will be available 3 days prior to commencement.
-Start date: 16-09-2026
-Last date: 30-09-2026
-Fee: 1200 INR
-```
-
----
-
-## 📌 Pinecone Record Structure & Upsert
-
-Each record is upserted into the `uniai` index under the `notices` namespace:
-
-```python
-record = {
-    "id": notice["notice_id"],
-    "text": text,
-    "title": sd.get("title") or "",
-    "notice_type": sd.get("notice_type") or "",
-    "url": notice.get("url") or "",
-}
-
-if year is not None:
-    record["year"] = year
-
-index.upsert_records(
-    namespace="notices",
-    records=[record]
-)
-```
-
-### Schema Attributes:
-| Field | Type | Description |
-|---|---|---|
-| `id` | String | Unique SHA-256 identifier (`notice_id`) matching MongoDB. |
-| `text` | String | Structured retrieval text vectorized by Pinecone's integrated embedding model. |
-| `title` | String | Standardized notice title. |
-| `notice_type` | String | Category (e.g. `Examination`, `Admission`, `Discipline`, `Scholarship`). |
-| `url` | String | Source URL of official university notice PDF. |
-| `year` | Integer | 4-digit academic/calendar year (e.g. `2025`, `2026`), enabling metadata-filtered queries. |
-
----
-
-## 🛡️ Ingestion Quality & Duplicate Prevention
-
-### 1. Quality Review Filter
-Notices flagged for human quality review during Module 2 chunking are excluded from vector indexing until approved:
-```python
-query = {
-    "status": "processed",
-    "quality_review_required": {"$ne": True},
-    "structured_data": {"$type": "object"}
-}
-```
-
-### 2. Idempotent Indexing
-To avoid redundant API calls and vector re-embeddings, the pipeline checks for prior indexing:
-```python
-if not reindex:
-    query["$or"] = [
-        {"pinecone_indexed": {"$exists": False}},
-        {"pinecone_indexed": False}
-    ]
-```
-
-### 3. Verification Post-Upsert
-MongoDB status is updated only after Pinecone confirms the upsert:
-```python
-result = notices_collection.update_one(
-    {"_id": notice["_id"]},
-    {
-        "$set": {
-            "pinecone_indexed": True,
-            "pinecone_indexed_at": datetime.now(timezone.utc)
-        }
-    }
-)
-if result.matched_count != 1:
-    raise RuntimeError("Pinecone upsert succeeded, but MongoDB indexing status could not be updated")
-```
-
----
-
-## 🔍 Semantic Search Verification (`search.py`)
-
-A standalone verification utility `search.py` is provided to test semantic retrieval and similarity scores from the terminal:
-
-```python
-from main import index
-
-def search_notices(question, top_k=3):
-    results = index.search_records(
-        namespace="notices",
-        query={
-            "inputs": {"text": question},
-            "top_k": top_k
-        }
-    )
-    # Deduplicates hits by normalized title and prints score ranking
-```
-
----
-
-## 📂 Source Code Files
-
-| File | Description |
-|---|---|
-| [`main.py`](main.py) | **Vector Ingestion Engine:** Retrieval text compiler, year extractor, Pinecone serverless upsert client, MongoDB status synchronizer, and batch summary reporter. |
-| [`search.py`](search.py) | **Vector Search Verification Utility:** Standalone query tester using `index.search_records`, title deduplication, and score ranking. |
-| [`Readme.md`](Readme.md) | Module 3 technical documentation and architecture guide. |
-
----
-
-## ⚙️ Environment Configuration
-
-Set the following credentials in your root `.env` file:
-
-```env
-MONGO_URI=mongodb+srv://<username>:<password>@cluster0.mongodb.net/?retryWrites=true&w=majority
-PINECONE_API_KEY=pcsk_...
-```
-
----
-
-## ▶️ How to Run
-
-### 1. Ingest Processed Notices into Pinecone
-
-From the project root:
-```bash
-python3 backend/Module3/main.py
-```
-
-From the module directory:
-```bash
-cd backend/Module3
-python3 main.py
-```
-
-**Example Summary Output:**
-```text
-=======================================================
-UniAI Module 3 | Pinecone Indexing
-=======================================================
-Found 28 eligible notices to index.
-
-[1/28] Notice Regarding Semester Examination Form Fill-up
-  -> Indexed: Notice Regarding Semester Examination Form Fill-up (year: 2026)
-[2/28] Notification for WBJEE Reporting
-  -> Indexed: Notification for WBJEE Reporting (year: 2026)
-...
-
-=======================================================
-UniAI Module 3 | Indexing Summary
-=======================================================
-Total selected : 28
-Indexed        : 28
-Failed         : 0
-=======================================================
-```
-
-### 2. Verify Semantic Search (`search.py`)
-
-Test semantic retrieval directly from the terminal:
+Use a development MongoDB URI and Pinecone key in the ignored root .env. Provision an integrated-embedding index called uniai with field mapping text; the script connects to the index, it does not create it.
 
 ```bash
-python3 backend/Module3/search.py
+python -m pip install -r backend/requirements-phase5.txt
+# From repository root; indexes all currently eligible records.
+python backend/Module3/main.py
+# Runs example semantic queries against the configured index.
+python backend/Module3/search.py
 ```
 
-**Example Output:**
-```text
-Query: 'what documents do I need for WBJEE 2026 admission'
-Score: 0.884 | Notification for reporting of candidates for admission through WBJEE-2026
-Score: 0.742 | Admission Notification 2026
-Score: 0.698 | In-House Direct Admission Notice 2026-2027
-```
+Both commands contact remote services; the first writes vectors and MongoDB flags. To limit indexing to the configured sync batch, use the [scheduler](../scheduler/README.md).
 
----
+## Verification and engineering trade-offs
 
-## ✅ Validation Checklist
+Check that a processed notice receives a vector with the same ID, that a pending review notice is skipped, and that revision reprocessing updates the original vector instead of creating another ID. Test missing metadata, empty text, failed upserts and stale-index cases. Raw semantic scores and title deduplication are diagnostics, not citation accuracy or retrieval quality metrics.
 
-- [x] Connected to MongoDB database `university_assistant` and collection `university_documents`.
-- [x] Connected to Pinecone serverless index `uniai`, namespace `notices`.
-- [x] Comprehensive retrieval text synthesizes all critical fields (title, summary, actions, key points, dates, fees).
-- [x] Automatic validation prevents indexing records with empty retrieval text.
-- [x] Extracted 4-digit years tagged as numeric metadata (`year`) for downstream filtering.
-- [x] Ingestion skips notices flagged with `quality_review_required: True`.
-- [x] MongoDB document tracks `pinecone_indexed: True` and UTC timestamp.
-- [x] Idempotency confirmed: repeated runs skip already-indexed notices unless `reindex=True`.
-- [x] Semantic search test script `search.py` confirms successful record retrieval and score ranking.
+Future work: labelled Recall@k/MRR, document/chunk retrieval comparison, embedding model/version tracking, index reconciliation and monitoring. See the [50-question evaluation guide](../evaluation/README.md) for the end-to-end question set.

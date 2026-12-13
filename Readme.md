@@ -356,7 +356,7 @@ UniAi/
 | Deterministic answers + evidence checks | Reduces unsupported facts and unnecessary model calls | Add labelled semantic entailment and citation evaluation |
 | Durable leased sessions | Preserves context and handles concurrent workers | Add authenticated ownership, rate limiting and privacy controls before wider rollout |
 
-Additional roadmap opportunities (not current features): expand to other universities through configurable adapters and isolated indexes; build an administrative review interface; add ingestion health metrics and alerts; establish reproducible cost/latency baselines; evaluate task-specific GPT models for extraction, intent understanding and grounded generation before integration.
+For module-specific setup, data contracts, failure modes and verification commands, use the linked guides below. Additional roadmap opportunities (not current features): expand to other universities through configurable adapters and isolated indexes; build an administrative review interface; add ingestion health metrics and alerts; establish reproducible cost/latency baselines; evaluate task-specific GPT models for extraction, intent understanding and grounded generation before integration.
 
 Current coverage is limited to available MAKAUT notices. External service quotas, hosting cold starts, changed portal markup and OCR quality can affect results. The current bearer-ID session model is not a substitute for authentication or a full security audit.
 
@@ -368,7 +368,8 @@ Current coverage is limited to available MAKAUT notices. External service quotas
 | Document processing | [Module 2](backend/Module2/README.md) |
 | Vector knowledge base | [Module 3](backend/Module3/Readme.md) |
 | Conversational RAG | [Module 4](backend/Module4/README.md) · [Reliability fixes](backend/Module4/README_FIXES.md) |
-| Operations and deployment | [Scheduler](backend/scheduler/README.md) · [Frontend](frontend/README.md) |
+| Operations and deployment | [Backend/API](backend/README.md) · [Scheduler](backend/scheduler/README.md) · [Frontend](frontend/README.md) |
+| Model artifacts | [Checkpoint guide](checkpoints/README.md) · [GPT architecture](docs/LLM_ARCHITECTURE.md) |
 | Reliability and evaluation | [Evaluation guide](backend/evaluation/README.md) · [GitHub Actions](https://github.com/FarhaN400/UniAi/actions) |
 
 Feedback is welcome, particularly on retrieval relevance, citation accuracy, OCR reliability, session isolation and scalable ingestion. For a reproducible issue, include a question, the expected official source, the actual behavior and the backend revision if available. Do not include secrets, private conversation IDs or personal student information.

@@ -1,147 +1,98 @@
-# ⏰ Automated Notice Scheduler & Cloud Synchronization (Phase 5)
+# Scheduler — Notice synchronization and operations runbook
 
-> **University AI Assistant (UniAI) — MAKAUT**  
-> Serverless recurring ingestion pipeline: automated MAKAUT portal crawling, in-place PDF revision checks, OCR & Pydantic extraction, Pinecone vector upsert, and temporary MongoDB Atlas IP authorization.
+[Project overview](../../Readme.md) · [Backend](../README.md) · [Workflow](../../.github/workflows/notice_sync.yml)
 
-The **UniAI Scheduler** is the automated synchronization engine that runs on a recurring schedule in **GitHub Actions** (or can be invoked manually). It guarantees that the UniAI knowledge base is continuously updated with newly published official MAKAUT circulars, schedules, and examination notices without requiring manual intervention or keeping an expensive 24/7 server running.
+## Purpose and schedule
 
----
+The scheduler is a one-shot batch job, not a continuously running web server. It separates document processing from online chat. GitHub Actions schedules it at **37 */3 * * * (UTC)** and supports manual workflow_dispatch. Cron execution is best-effort, not a freshness SLA.
 
-## 🎯 Key Objectives
-
-1. **Fully Automated Notice Sync:** Runs on a cron schedule (`17 */3 * * *`, every 3 hours) and on-demand via `workflow_dispatch`.
-2. **Dynamic MongoDB Atlas IP Authorization (`run_with_atlas_access.py`):** Automatically fetches the GitHub Actions runner's public IPv4 address, authenticates via MongoDB Atlas Administration API v2 OAuth, creates a temporary 60-minute access rule, verifies connectivity, executes the sync job, and immediately deletes the IP rule upon completion.
-3. **Resilient SSL Intermediate Certificate Provisioning:** Resolves MAKAUT's server-side certificate misconfiguration by fetching GlobalSign's intermediate certificate, verifying its SHA-1 fingerprint (`431955E6E5DABE857F1336C02368E5495F143EED`), and appending it to Python's `REQUESTS_CA_BUNDLE`.
-4. **End-to-End Pipeline Execution (`sync_notices.py`):** Coordinates discovery (Module 1), in-place PDF revision checking (Module 1), structured extraction via Groq (Module 2), and vector indexing (Module 3) in a single bounded batch.
-5. **In-Place PDF Revision Monitoring:** Detects when an existing circular is updated on the university server without a URL change by comparing streaming SHA-256 checksums (`recheck_existing_pdf_versions`).
-6. **Hard Failure Reporting:** If any extraction or vector indexing operation fails, the scheduler exits with code `1`, causing GitHub to send an immediate alert.
-
----
-
-## 🏗️ Cloud Pipeline Workflow
-
-```text
-               GitHub Actions Cron (Every 3 Hours)
-                                │
-                                ▼
-         Fetch Runner Public IPv4 (via api.ipify.org)
-                                │
-                                ▼
-         Atlas Admin API OAuth 2.0 Authentication
-         - POST /api/atlas/v2/groups/{project}/accessList
-         - Authorize runner IP with 60m deleteAfterDate
-                                │
-                                ▼
-         Verify MongoDB Connectivity (client.admin.ping)
-                                │
-                                ▼
-         Configure Resilient MAKAUT SSL CA Bundle
-         - Fetch GlobalSign intermediate cert
-         - Verify SHA-1: 431955E6E5DABE857F1336C02368E5495F143EED
-         - Export REQUESTS_CA_BUNDLE
-                                │
-                                ▼
-         Execute sync_notices.py (Phase 5 Engine)
-         ├── 1. Module 1: Crawl MAKAUT portal & upsert new notices
-         ├── 2. Module 1: Recheck rotating sample of PDF hashes
-         ├── 3. Module 2: Download PDF, OCR / direct text, extract via Groq
-         └── 4. Module 3: Upsert structured text to Pinecone notices
-                                │
-                                ▼
-         Cleanup Runner IP (finally:)
-         - DELETE /api/atlas/v2/groups/{project}/accessList/{ip}
-                                │
-                                ▼
-         Exit 0 on Success / Exit 1 on Error (GitHub Alert)
+```mermaid
+flowchart TD
+  A["Schedule or manual trigger"] --> B["Install Python + Tesseract + Poppler"]
+  B --> C["Validate trusted CA chain and settings"]
+  C --> D["Temporary Atlas runner IP access"]
+  D --> E["Discovery"]
+  E --> F["Rotating revision checks"]
+  F --> G["Extraction"]
+  G --> H["Index eligible records"]
+  H --> I["Structured summary + exit status"]
+  I --> J["Attempt Atlas access cleanup"]
 ```
 
----
+## Actual workflow configuration
 
-## 📂 Source Code Files
+| Setting | Scheduled value | Meaning |
+| --- | --- | --- |
+| SYNC_PROCESS_LIMIT | 3 | Processing slots per run |
+| SYNC_INDEX_LIMIT | 10 | Passed to indexer as limit |
+| SYNC_RECHECK_EXISTING | 3 | Existing PDF digest checks |
+| SYNC_MAX_ATTEMPTS | 4 | Processing attempt cap |
+| AUTO_APPROVE_LONG_NOTICES | 0 | Long documents require review |
+| LLM_PROVIDER | groq | Extraction provider |
+| GROQ_MODEL | openai/gpt-oss-20b | Extraction model |
+| Job timeout | 25 minutes | GitHub job cap |
 
-| File | Description |
-|---|---|
-| [`sync_notices.py`](sync_notices.py) | **Main Sync Engine:** Single-batch orchestrator that invokes Module 1 discovery, PDF revision check, Module 2 extraction, and Module 3 Pinecone indexing. |
-| [`run_with_atlas_access.py`](run_with_atlas_access.py) | **Atlas Access Manager:** Discovers runner IPv4, creates temporary Atlas access rule with 60m expiry, runs `sync_notices.py`, and cleans up IP. |
-| [`backfill_pdf_hashes.py`](backfill_pdf_hashes.py) | **Hash Backfill Utility:** Computes and saves SHA-256 PDF hashes for legacy processed records in MongoDB that lack `pdf_sha256`. |
-| [`report_pdf_baselines.py`](report_pdf_baselines.py) | **Audit & Baseline Reporter:** Inspects notice PDFs, measures OCR quality, and exports CSV baseline reports to `backend/phase5_reports/`. |
-| [`phase5_isolated_e2e_test.py`](phase5_isolated_e2e_test.py) | **Isolated E2E Pipeline Test:** Runs full scrape $\rightarrow$ extract $\rightarrow$ index cycle on an ephemeral staging database and namespace, deleting all test artifacts afterwards. |
-| [`run_isolated_e2e_with_atlas_access.py`](run_isolated_e2e_with_atlas_access.py) | **E2E Test Wrapper:** Authorizes runner IP on Atlas, runs `phase5_isolated_e2e_test.py`, and cleans up. |
-| [`README.md`](README.md) | Phase 5 technical documentation and operations guide. |
+Eight nominal runs/day imply 24 processing slots, up to 80 indexing slots and 24 revision checks/day. These are settings-derived capacities, not observed metrics. The standalone sync orchestrator defaults to 2 revision checks when unset. Avoid a zero index limit: PyMongo cursor.limit(0) means unbounded results, not "disable indexing".
 
----
+The workflow serializes jobs using a concurrency group, with cancel-in-progress=false. Extraction or indexing failures cause a nonzero exit. Revision errors are reported in the summary but are not by themselves a failure condition. Alert delivery depends on GitHub notification/monitoring settings.
 
-## ⚙️ GitHub Actions Configuration
+## Secure cloud access
 
-The workflow is defined in [`.github/workflows/notice_sync.yml`](file:///.github/workflows/notice_sync.yml).
+The workflow verifies a fetched GlobalSign intermediate certificate fingerprint and appends it to the trusted CA bundle; TLS remains enabled. It validates required configuration before starting the wrapper.
 
-### Required GitHub Secrets & Variables
+The Atlas wrapper obtains the runner public IPv4, authenticates via Atlas Admin API OAuth, creates temporary access with a 60-minute expiry, waits for connectivity, runs sync and attempts cleanup in finally. Expiry provides a fallback if cleanup fails. Existing access entries must not be treated as owned by the current job.
 
-| Name | Type | Purpose |
-|---|---|---|
-| `MONGO_URI` | Secret | MongoDB Atlas connection string |
-| `PINECONE_API_KEY` | Secret | Pinecone vector database API key |
-| `GROQ_API_KEY` | Secret | Groq API key for cloud LLM extraction (`openai/gpt-oss-20b`) |
-| `ATLAS_CLIENT_ID` | Secret | MongoDB Atlas Programmatic API Key (Public Key) |
-| `ATLAS_CLIENT_SECRET` | Secret | MongoDB Atlas Programmatic API Key (Private Key) |
-| `ATLAS_PROJECT_ID` | Variable | MongoDB Atlas Group / Project ID (24-hex string) |
+| Secret / variable | Location |
+| --- | --- |
+| MONGO_URI, PINECONE_API_KEY, GROQ_API_KEY | GitHub Actions secrets |
+| ATLAS_CLIENT_ID, ATLAS_CLIENT_SECRET | GitHub Actions secrets (Atlas service account credentials) |
+| ATLAS_PROJECT_ID | GitHub Actions variable |
 
-### Environment Variables & Tunables
+Use least-privilege credentials; never commit secrets or put them in frontend environment variables.
 
-```yaml
-env:
-  LLM_PROVIDER: groq
-  GROQ_MODEL: openai/gpt-oss-20b
-  SYNC_PROCESS_LIMIT: "1"        # Bounded batch extraction per run
-  SYNC_INDEX_LIMIT: "1"          # Bounded vector upsert per run
-  SYNC_RECHECK_EXISTING: "0"      # Rotating in-place PDF checks
-  SYNC_MAX_ATTEMPTS: "4"         # Exponential backoff retry cap
-  AUTO_APPROVE_LONG_NOTICES: "0" # Long notice review gate
-```
+## Commands
 
----
-
-## ▶️ How to Run Locally
-
-### 1. Run Direct Synchronization (When IP is already authorized)
+Use Python 3.11 and install backend/requirements-phase5.txt plus Tesseract and Poppler. All examples below are from repository root. Use development/staging resources; ingestion and review commands can change data.
 
 ```bash
-python3 backend/scheduler/sync_notices.py
+# Direct sync when the current machine is already authorized
+python backend/scheduler/sync_notices.py
+# Cloud-style temporary authorization (requires Atlas credentials)
+python backend/scheduler/run_with_atlas_access.py
+# Read-only audit and dry-run hash migration
+python backend/scheduler/report_pdf_baselines.py --limit 10
+python backend/scheduler/backfill_pdf_hashes.py --limit 10
 ```
 
-### 2. Run with Temporary Atlas IP Authorization
+Backfill only persists verified hashes with --apply, after matching current extracted text to stored text. Inspect the dry-run before any apply. Baseline reports are CSV files, with default output under backend/phase5_reports.
+
+## Human review
+
+Long documents are not auto-indexed by default. Review the source PDF and extracted fields; inspect merge warnings.
 
 ```bash
-python3 backend/scheduler/run_with_atlas_access.py
+python backend/scheduler/review_notices.py list --limit 10
+python backend/scheduler/review_notices.py show NOTICE_ID
+# Only after reviewing the actual source:
+python backend/scheduler/review_notices.py approve NOTICE_ID --reviewer "Reviewer" --notes "Verified source and fields"
 ```
 
-### 3. Generate PDF Baseline Report
+If warnings remain, the CLI requires explicit --acknowledge-warnings where applicable. Reject using the reject subcommand with reviewer and notes. Approvals use optimistic concurrency checks on status and PDF hash, and make the notice eligible for the next indexing run. A revised PDF invalidates old approvals.
 
-```bash
-python3 backend/scheduler/report_pdf_baselines.py
-```
+## Isolated cloud integration
 
-### 4. Backfill PDF SHA-256 Checksums
+[phase5_isolated_e2e_test.py](phase5_isolated_e2e_test.py) exercises discovery/extraction/indexing with temporary database and namespace names, verifies the vector, and attempts cleanup. It uses real services and quota; it is not an offline test. The [cloud E2E workflow](../../.github/workflows/phase5_cloud_e2e.yml) and [Atlas wrapper](run_isolated_e2e_with_atlas_access.py) configure access for that path.
 
-```bash
-python3 backend/scheduler/backfill_pdf_hashes.py
-```
+## Troubleshooting and observability
 
-### 5. Run Isolated End-to-End Pipeline Verification
+| Symptom | Inspect |
+| --- | --- |
+| No notices discovered | Portal markup and HTTP/TLS failures |
+| MongoDB connection failure | IP rule, URI, permissions and Atlas connectivity |
+| OCR/extraction failure | Poppler/Tesseract, PDF size/signature, provider errors, retry state |
+| Pending review backlog | list/show commands; original notice and extraction warnings |
+| Missing vector | processed status, review flag, Pinecone index mapping, index errors |
+| Same-URL update not yet reflected | Existing digest, last_content_checked_at, revision batch size and queue |
+| Delayed runs | Actions history, concurrency, workflow status, configured limits |
 
-```bash
-python3 backend/scheduler/phase5_isolated_e2e_test.py
-```
-
----
-
-## ✅ Validation Checklist
-
-- [x] Scheduled cron execution configured in GitHub Actions (`17 */3 * * *`).
-- [x] Runner public IPv4 discovered dynamically via `api.ipify.org`.
-- [x] Temporary Atlas IP authorization created with 60-minute automatic expiry.
-- [x] Runner IP reliably cleaned up in `finally:` block after execution.
-- [x] Resilient MAKAUT SSL intermediate certificate chain prevents HTTPS handshake errors.
-- [x] Bounded batch extraction limits prevent runaway cloud inference costs.
-- [x] In-place PDF content revisions detected via streaming SHA-256 hashing.
-- [x] Automated exit code 1 alerts administrators immediately if sync fails.
+Monitor discovery/new counts, revisions checked/changed/errors, extraction failures, review backlog and indexing outcomes. Measure publication-to-index delay and revision detection lag before claiming freshness. Consider adaptive scheduling and validated conditional HTTP requests as future improvements.
