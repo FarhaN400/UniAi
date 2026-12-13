@@ -1,182 +1,110 @@
-# 🎓 UniAI — Frontend Web Application
+# UniAI frontend — Conversational academic workspace
 
-> **Modern, responsive, university-focused AI workspace for students and faculty of Maulana Abul Kalam Azad University of Technology (MAKAUT).**  
-> Built with **React 18**, **Vite**, **Tailwind CSS**, and **Lucide Icons**.
+[Web app](https://uniai.imfarhan-kol.workers.dev/) · [Project overview](../Readme.md) · [Backend API](../backend/README.md)
 
-<p align="center">
-  <img src="../assets/frontend-preview.png" alt="UniAI Web Interface" width="100%" />
-</p>
+![UniAI web interface](../assets/frontend-preview.png)
 
----
+## Purpose
 
-## 🌟 Features & Highlights
+The React application gives students a chat interface for official notice questions and direct access to supporting PDFs. It is a presentation and interaction layer: university facts and evidence checks are produced by the backend, not by the browser.
 
-### 🔗 1. Interactive Link & Document Clickability
-- **Automatic URL Parsing**: Every raw URL (e.g. `https://makautwb.ac.in/...`, `http://...`, `www....`) in assistant answers is automatically parsed into styled, interactive, and secured `<a>` links (`target="_blank" rel="noopener noreferrer"`).
-- **Markdown Link Rendering**: Fully supports Markdown link syntax `[Notice Title](url)`.
-- **Automatic PDF Badging**: Distinguishes between `.pdf` notice downloads and official web portals with dedicated icons and styling.
-- **Direct Links & Documents Tray**: When assistant responses reference official notices, a dedicated **"Direct Links & Notice Documents"** chip tray appears beneath the message for one-tap access.
-- **XSS & Protocol Protection**: Enforces safe protocol normalization (guards against unsafe `javascript:` or malformed URLs) and strips trailing sentence punctuation.
+## Architecture
 
-### 💬 2. Real-Time Conversational Chat Interface
-- **Formatted Markdown Engine (`FormattedMessage.jsx`)**: Custom high-performance renderer for bullet lists, ordered/numbered lists, blockquotes, bold text, and inline code. Preserves explicit ordered list start indices (`<ol start={...}>`) so multi-notice responses (e.g. `1.`, `2.`, `3.`, `4.`, `5.`) retain their accurate sequential serial numbers across multi-line summaries, dates, and official source links without resetting to 1.
-- **Progress Tracking**: Real-time timer and multi-stage status indicator showing query execution phases (*"Understanding query & searching notices…"*, *"Analyzing documents…"*, *"Synthesizing claims with citations…"*) so users know local or cloud LLM inference is active.
-- **One-Click Response Copying**: Quickly copy formatted answers to clipboard.
-- **Graceful Error Handling & Retry**: Displays informative messages on network issues or local model timeouts with an instant **"Retry last query"** button.
-- **180-Second Timeout**: Extended client-side timeout specifically optimized for local LLM inference on consumer hardware.
-
-### 📚 3. Official Notice Sources Panel
-- Slide-over drawer detailing all supporting documents cited by the RAG backend.
-- Cards display notice title, issue date, and direct external link to the official PDF.
-- Badge counters reflect the exact count of verified sources grounding the current response.
-
-### 🏛️ 4. Official University Portals & Navigation
-- **Quick Links in Settings**: Dedicated directory linking to MAKAUT Official Website, Examination Portal (`makautexam.net`), University Notice Board, and Student Portal (`ucanapply.com`).
-- **Sidebar Integration**: Clickable portal card linking directly to official MAKAUT domains.
-
-### 🌓 5. Design, Theming & Storage
-- Seamless Light / Dark theme support with automatic persistence in `localStorage`.
-- Local conversation history saved in `localStorage` with multi-session switching, title editing, and conversation deletion.
-- Fully responsive design optimized for mobile, tablet, and desktop screens.
-- Fallback **Demo Mode** with interactive sample responses if the FastAPI backend is not yet started.
-
----
-
-## 📁 Frontend Directory Structure
-
-```text
-frontend/
-├── dist/                      # Production build output
-├── public/                    # Static assets
-├── src/
-│   ├── components/
-│   │   ├── Composer.jsx       # Chat input textarea with keyboard shortcuts & send button
-│   │   ├── FormattedMessage.jsx # Markdown parser, URL linkifier & document detector
-│   │   ├── Sidebar.jsx        # Navigation bar, conversation drawer & portal links
-│   │   └── SourcePanel.jsx    # Right-hand verified sources drawer with PDF badges
-│   ├── lib/
-│   │   ├── api.js             # FastAPI fetch client (180s timeout, URL normalization)
-│   │   └── storage.js         # LocalStorage chat history & theme persistence helpers
-│   ├── pages/
-│   │   ├── Chat.jsx           # Main chat stream, message rendering, progress tracker
-│   │   ├── History.jsx        # Full conversation list management & viewer
-│   │   ├── Home.jsx           # Welcome portal with prompt starter cards
-│   │   └── Settings.jsx       # Theme toggle, backend connection info & university links
-│   ├── App.jsx                # Core router, state orchestration & layout
-│   ├── index.css              # Tailwind base, dark mode tokens & typography
-│   └── main.jsx               # React DOM entry point
-├── .env                       # Local environment configuration
-├── .env.example               # Example environment variables
-├── index.html                 # HTML template with DM Sans typography
-├── package.json               # Node.js dependencies and build scripts
-├── postcss.config.js          # PostCSS configuration
-├── tailwind.config.js         # Tailwind theme customizations
-└── vite.config.js             # Vite configuration
+```mermaid
+flowchart LR
+  U["Student"] --> C["Composer / Chat"]
+  C --> A["App state and request IDs"]
+  A --> B["API client"]
+  B -->|POST /api/chat| F["FastAPI"]
+  F -->|answer + sources| A
+  A --> M["FormattedMessage / SourcePanel"]
+  A <--> L[("Browser localStorage")]
 ```
 
----
+| File | Responsibility |
+| --- | --- |
+| [src/App.jsx](src/App.jsx) | Navigation, conversation state, send/retry orchestration |
+| [src/pages/Chat.jsx](src/pages/Chat.jsx) | Message display, source chips, progress feedback and retry UI |
+| [src/components/FormattedMessage.jsx](src/components/FormattedMessage.jsx) | Markdown-like formatting, safe URL normalization, PDF badges, list numbering |
+| [src/components/SourcePanel.jsx](src/components/SourcePanel.jsx) | Source drawer |
+| [src/components/Composer.jsx](src/components/Composer.jsx) | Text input and send interaction |
+| [src/components/Sidebar.jsx](src/components/Sidebar.jsx) | Navigation and chat list |
+| [src/pages/Home.jsx](src/pages/Home.jsx), [src/pages/History.jsx](src/pages/History.jsx), [src/pages/Settings.jsx](src/pages/Settings.jsx) | Home prompts, history and preferences |
+| [src/lib/api.js](src/lib/api.js) | API base configuration, request, timeout and response checks |
+| [src/lib/retry.js](src/lib/retry.js), [src/lib/sources.js](src/lib/sources.js) | Retry eligibility and per-message source selection |
+| [src/lib/storage.js](src/lib/storage.js) | Browser storage, theme and ID generation |
 
-## 🚀 Getting Started
+## User experience and reliability
 
-### 1. Prerequisites
-- **Node.js** v18+ 
-- **npm** v9+
+The interface provides selectable conversations, locally stored history, light/dark theme, prompt starters, formatted answers and links to university resources. Citation chips and the source drawer render the sources associated with a particular assistant turn. They do not inherit older citations when a new answer has no sources.
 
-### 2. Installation
-Navigate to the `frontend` folder and install dependencies:
+The client uses a **120-second timeout**, allowing time for cloud cold starts and inference. Progress labels and elapsed time are client-side feedback, not live telemetry of actual backend execution stages. A request is ordinary JSON REST, not a streaming token response.
+
+Retry is permitted only for the latest unanswered matching user message and reuses its message ID as request ID. The backend can replay an identical request without appending a duplicate turn. Secure browser random IDs are preferred; the legacy fallback is not appropriate as strong authentication.
+
+## Setup
+
+Use Node.js 22 (the version used by CI), npm and the backend configured according to its guide.
 
 ```bash
+# From repository root
 cd frontend
-npm install
-```
-
-### 3. Configure Environment Variables
-Create or edit your `.env` file in the `frontend` directory:
-
-```bash
+npm ci
 cp .env.example .env
 ```
 
-Set the backend API URL:
+Set in frontend/.env:
 
-```env
-VITE_API_BASE_URL=http://localhost:8000
+```dotenv
+VITE_API_BASE_URL=http://127.0.0.1:8000
 ```
-
-> **Note:** If `VITE_API_BASE_URL` is omitted, the frontend automatically runs in **Demo Mode**, allowing you to explore the UI with mocked interactions.
-
-### 4. Run Development Server
 
 ```bash
 npm run dev
 ```
 
-Vite will start the application locally:
-- **Local URL:** `http://localhost:5173`
-- **Network URL:** `http://<your-lan-ip>:5173` (accessible on mobile/tablets on the same Wi-Fi)
+Open http://localhost:5173. The dev server binds to 0.0.0.0; LAN usage also requires a reachable backend and appropriate CORS settings.
 
----
+If the API base is empty, the UI explicitly enters frontend-only demo mode, which returns explanatory sample text and the notice-board link. A configured but unreachable API is an error, not an automatic fallback to fake answers.
 
-## 🛠️ API Communication & Contracts
+## API exchange
 
-The frontend sends JSON requests to the FastAPI backend:
+POST /api/chat sends question, conversation_id and optionally request_id. The response contains answer, sources and conversation_id. The client checks the answer type, normalizes valid source URLs and handles network errors.
 
-### Endpoint: `POST /api/chat`
+Illustrative request:
 
-**Request Payload:**
 ```json
 {
-  "question": "What is the WBJEE 2026 reporting deadline?",
-  "conversation_id": "conv-1718000000-xyz"
+  "question": "Show the latest 3 notices",
+  "conversation_id": "a4a69790-03bc-442a-9063-81108537dbd0",
+  "request_id": "request-1"
 }
 ```
 
-**Expected Response Payload:**
-```json
-{
-  "answer": "Document verification for WBJEE 2026 reporting takes place between 9-11 September 2025. Official source: https://makautwb.ac.in/datas/users/0-wbjee.pdf",
-  "sources": [
-    {
-      "title": "Document verification for WBJEEB-2025 allotted students",
-      "url": "https://makautwb.ac.in/datas/users/0-wbjee.pdf",
-      "date": "08-09-2025"
-    }
-  ],
-  "conversation_id": "conv-1718000000-xyz"
-}
-```
+Source objects contain title, url and date when known. The actual content depends on ingested notices; no fabricated example deadline is included. See the [backend API contract](../backend/README.md) for status codes and session behavior.
 
-### Endpoint: `GET /health`
-
-**Expected Response Payload:**
-```json
-{
-  "status": "ok",
-  "service": "UniAI Backend",
-  "active_sessions": 1
-}
-```
-
----
-
-## 📦 Production Build
-
-To compile and minify for production:
+## Build and deployment
 
 ```bash
 npm run build
-```
-
-Preview the production build locally:
-
-```bash
 npm run preview
 ```
 
----
+The build produces dist/. [wrangler.jsonc](wrangler.jsonc) configures Cloudflare Workers static assets with single-page-application fallback. Set VITE_API_BASE_URL to the correct public backend URL at build time; configure the backend's allowed origins for the deployed frontend. The API itself is separate from the static asset configuration.
 
-## 🛡️ Security & Reliability Best Practices
-- **No Client Secrets:** API keys (MongoDB, Pinecone, LLM credentials) are strictly confined to the backend.
-- **Rel Noopener:** All external links generated by `FormattedMessage` and `SourcePanel` include `rel="noopener noreferrer"`.
-- **Input Sanitization:** Links starting with `javascript:` or `data:` schemes are blocked.
-- **Network Resilience:** 180s timeout ensures slow local LLM inferences are not prematurely cut off.
+## Security and privacy boundaries
+
+The frontend accepts HTTP(S) links and rejects unsafe link schemes in the formatter. External links use noopener/noreferrer. These are useful safeguards, not a complete XSS audit. Never put MongoDB, Pinecone or Groq credentials in VITE_ variables because browser bundles expose them.
+
+Conversation history and theme are stored in localStorage. Local deletion is not a server-side erasure request; backend sessions have their own TTL. Avoid putting sensitive personal information in shared-browser chats. Session IDs are bearer identifiers rather than authenticated accounts.
+
+## Verification
+
+```bash
+node --test tests/retry.test.mjs tests/sources.test.mjs
+npm run build
+```
+
+Review [frontend security CI](../.github/workflows/frontend_security.yml) and [remaining reliability CI](../.github/workflows/remaining_reliability_tests.yml). Manually check mobile/desktop layout, source selection, unsafe link handling, retry behavior, theme/history and empty API demo mode.
+
+Future improvements: accessibility testing, stronger authentication/privacy controls, real backend progress telemetry, and measured frontend/API performance. No browser compatibility or security certification is claimed.

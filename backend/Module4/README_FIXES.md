@@ -1,62 +1,55 @@
-# 🛠️ Module 4 — Engineering Changelog & Reliability Hardening
+# Module 4 — Reliability improvements and regression guide
 
-> **University AI Assistant (UniAI) — MAKAUT**  
-> Technical record of algorithmic fixes, query classification hardening, dual-path retrieval optimizations, and evidence validation safeguards.
+[Module 4 architecture](README.md) · [Backend](../README.md) · [Live evaluation](../evaluation/README.md)
 
----
+This is a code-oriented record of current safeguards and how to verify them. It is not a release certification or a claim that every historical failure is eliminated.
 
-## 📌 Overview of Enhancements
+| Failure mode | Implemented mitigation | Verification target |
+| --- | --- | --- |
+| Wrong admission exam or year | Explicit topic/session/date scoping and source enforcement in retrieve.py and academic_scope.py | Correct source or abstention |
+| General search incorrectly becomes latest-only | Intent-specific temporal routing in main.py and query_understanding.py | Preserve topic search unless recency is requested |
+| Follow-up selects wrong item | Stored ordered list and ordinal resolution | Second/last item remains tied to original list |
+| Topic switch reuses old evidence | Explicit topic/year switch clears incompatible active notice | New search does not cite stale hostel/exam/admission record |
+| Year interpreted as notice count | Deterministic count/ordinal parsing | Four-digit years remain time scope |
+| Slow per-vector record lookups | Bulk MongoDB hydration via $in | Check query counts and measured latency |
+| Sparse metadata on older notices | Broad vector fallback and document scope validation | Missing year metadata does not imply unrelated-year answer |
+| Unsupported amounts, dates or links | Original evidence reference validation | Unsupported numerical or URL claims rejected |
+| Application fee confused with admission fee | Specialized fee evidence and labels | No category substitution |
+| Generic document list invented | Specialized required-document evidence | Only source-supported requirements |
+| Compulsory subject misinterpreted | Eligibility guard | Preserve mandatory vs optional distinction |
+| Incomplete comparison or notice overview | Independent evidence selection; optional LLM repair | Each supported facet and compared source retained |
+| Stale source links displayed | API returns per-turn records; frontend uses selected/latest assistant turn | No inherited citations on unrelated answers |
+| Concurrent requests or repeated retry | Durable session leases and recent request IDs | No duplicate turn for same request; 409 on conflicting reuse |
 
-This document records the architectural improvements, bug fixes, and reliability hardening applied to **Module 4** to eliminate hallucinations, prevent query routing misclassifications, and ensure deterministic multi-turn conversational performance.
+## Implementation notes
 
----
+Semantic retrieval uses a bounded 30–80 vector candidate pool, a MongoDB lexical candidate path and reciprocal rank fusion. Broad fallback is not a guarantee of full historical coverage. The LLM classifier and repair paths are opt-in via UNIAI_USE_LLM_CLASSIFIER and UNIAI_ENABLE_LLM_REPAIRS. The normal answer model uses Groq (openai/gpt-oss-20b by default).
 
-## 🔧 Key Improvements by Component
+The evidence catalog is assembled from stored notice fields and relevant extracted text. Model-supplied references must resolve to that original catalog. Structural and lexical checks reduce unsupported claims but do not prove semantic entailment. Original PDFs remain authoritative.
 
-### 1. Assistant Orchestrator (`main.py`)
-- **Sequential Notice List Numbering (`format_notice_list`):** Formats multiple notices using sequential 1-based indexing (`1.`, `2.`, `3.`, `4.`, `5.`) with headlines, dates, reference numbers, summaries, and official URLs. Together with frontend markdown rendering, every notice retains its exact serial number (`start={index}`) even with multiline metadata blocks between items.
-- **Topical Routing Safeguard:** Topic queries are only routed to chronological "newest-notice" retrieval when the user's specific wording or classified intent explicitly requests the newest/latest notice, preventing general subject searches from arbitrarily returning single recent circulars.
-- **Candidate Pool Expansion:** Semantic topic queries now fetch a generous candidate pool (15–40 documents from Pinecone and MongoDB) before applying RRF ranking and candidate scoping. Only the top 5 highest-ranking verified documents are passed to the LLM context.
-- **Complete Sentence Truncation:** Summary formatters enforce clean sentence boundaries (avoiding cutting off text mid-word with ellipses).
-- **Comparison Output Recovery:** If an LLM response fails validation or omits one of the compared notices in a comparison query, an automated single-retry repair loop with explicit instructions re-prompts the model for independent atomic claims before returning.
-- **Single-Notice Overview Completeness:** Automatically validates that admission notices cover key facets (programs, eligibility, deadlines, reporting) when supported by evidence.
-- **`NO_RESULTS_MESSAGE` Fallback:** Centralized graceful fallback message returned whenever facts are absent or unverified:
-  > *"I could not find this information in the available university notices."*
+## Regression commands
 
----
-
-### 2. Hybrid Retrieval Engine (`retrieve.py`)
-- **Year-Filtered Vector Retrieval with Broad Fallback:** Queries Pinecone with metadata filter `{"year": {"$eq": year}}`. If zero or insufficient records are returned (e.g., due to schema variations in older indexed notices), automatically executes a broad vector search and validates document content against the requested year.
-- **Single Batch MongoDB Fetch:** Replaced the legacy $N+1$ loop (`find_one` per Pinecone vector hit) with a single atomic `$in` query across all returned vector IDs, cutting retrieval latency dramatically.
-- **Reciprocal Rank Fusion (RRF) & Lexical Reranker:** Dense vector similarity ranks and sparse BM25-style token overlap scores are merged using RRF (`1 / (60 + rank)`), with domain bonuses for official admission rounds and exact issue dates.
-- **Legacy MongoDB Regex Fallback:** Performs a targeted title and summary regex scan on MongoDB for notices published prior to vector indexing, ensuring older circulars are never lost.
-- **Timezone-Aware Calendar Parsing:** Queries specifying "today" or "yesterday" are parsed relative to the official university timezone (`Asia/Kolkata`).
-
----
-
-### 3. Query Understanding Layer (`query_understanding.py`)
-- **Conversational Correction Priority:** High-priority deterministic pattern matching recognizes user identity declarations and conversational corrections (e.g., *"Actually, correct my name to Farhan"*), classifying them as `casual_chat` instead of triggering a notice search for student certificate correction circulars.
-- **Topic Switch Detector (`explicitly_changes_notice_topic`):** Compares explicit exam markers (WBJEE, JECA, JELET, CET, Hostel, Registration) and academic years between the user's new message and the active notice. When a new entity is introduced, the system resets active notice focus and forces a fresh vector retrieval.
-- **Selective Follow-up Routing:** Fallback heuristics no longer treat every question mentioning a field (e.g., "fee" or "deadline") as a follow-up; only queries with demonstrative pronouns (*"this notice"*, *"that notice"*) or short follow-up phrases retain active notice context.
-- **Singular Query Count Normalization:** When a student asks about a specific notice (e.g., *"WBJEE 2026 notice"*), the target count is strictly normalized to `1`, preventing 4-digit years from being misread as record count limits.
-
----
-
-### 4. Evidence Grounding & Anti-Hallucination (`evidence.py`)
-- **Atomic Server-Side Reference Catalog:** Structured notice fields are flattened into numbered references (`[N1-E1]`, `[N1-E2]`). The claim validator checks text against server-side truth rather than model-generated quotations.
-- **Strict Lexical & Numeric Validation:**
-  - **Numbers & Dates:** Rejects any claim containing numbers, percentages, or months absent from the cited evidence.
-  - **Currencies & Fees:** Disallows claims containing unverified currencies (`INR`, `USD`).
-  - **URLs:** Ensures cited URLs exist in official notice text or metadata.
-- **Compulsory Subject Guard (`_apply_eligibility_guard`):** Explicitly verifies that circulars requiring mandatory Physics AND Mathematics are not rewritten with optional language (*"Physics, Mathematics, or other subjects"*).
-- **Cautious Missing-Value Guidance (`missing_amount_guidance`):** Returns data-grounded guidance for unstated fees or placement figures without hallucinating numbers or negative assertions.
-
----
-
-## 🏃 Running with Diagnostic Logging
-
-To inspect query classification, Pinecone scores, lexical reranking, and claim validation in real-time:
+From repository root in a suitable Python environment:
 
 ```bash
-UNIAI_DEBUG=1 python3 backend/Module4/main.py
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_release_guard.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_live_50_fixes.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_final_live_batch.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_academic_scope.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_document_evidence.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_fee_evidence.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_high_priority_batch.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_remaining_bugs.py' -v
 ```
+
+See [CI workflows](../../.github/workflows/) for the exact configured gates and [backend tests](../tests/) for test fixtures. Some local imports may require development configuration. Inspect test setup before executing against live credentials.
+
+## Release review
+
+1. Run relevant offline regressions and frontend source/retry tests.
+2. Deploy the intended revision; check the /health revision rather than only HTTP 200.
+3. Run the four previously problematic source questions Q03, Q17, Q23, Q24 as described in the evaluation guide.
+4. Compare returned sources and claims with the original PDFs before expanding to the 50-question run.
+5. Record failures, source identity, exact revision and reproduction steps; add a synthetic regression where feasible.
+
+Use UNIAI_DEBUG=1 for development diagnostics. Logs may include question/evidence details; avoid exposing private data or secrets. No test pass counts or live performance scores are asserted in this document.
