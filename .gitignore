@@ -33,3 +33,12 @@ dist/
 # Temporary local admission-fix patch and recovery backup
 /backend/ret.py
 /backend/retrieve.py.admission_fix.bak
+
+# Local GPT data, tokenizer caches and generated model snapshots
+/checkpoints/*
+!/checkpoints/README.md
+/datasets/
+/.tiktoken-cache/
+.ipynb_checkpoints/
+*.pth
+*.pt

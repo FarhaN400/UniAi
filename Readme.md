@@ -387,3 +387,31 @@ Maulana Abul Kalam Azad University of Technology (MAKAUT), West Bengal
 ---
 
 > 🚀 **Building an AI academic companion that doesn't just guess — it retrieves, grounds, and reasons over official university records with verified, clickable citations.**
+
+## Custom GPT foundation
+
+The independent Python package in `llm/` implements the common decoder for future MAKAUT document structuring, query understanding and answer generation. This phase covers random initialization, synthetic architecture tests and inference. The existing application has its own model integration.
+
+| Location | Contents |
+|---|---|
+| `llm/config`, `llm/utils` | Validated profiles, device selection and seeds |
+| `llm/tokenizer`, `llm/data` | GPT-2 BPE, local text and next-token batches |
+| `llm/model`, `llm/generation` | Decoder layers and autoregressive inference |
+| `llm/checkpoint`, `llm/specialization`, `llm/scripts` | State dictionaries, independent copies and command-line tools |
+| `tests/llm`, `notebooks`, `docs` | Verification suite, validation notebook and technical guides |
+
+From the repository root, in Python 3.11 or compatible:
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-llm.txt
+python -m llm.scripts.inspect_model
+python -m llm.scripts.initialize_model --output checkpoints/base_gpt/model.pth
+python -m llm.scripts.test_generation --prompt "University examination" --max-new-tokens 8
+python -m pytest tests/llm -q -rs
+```
+
+Initialization writes a randomly initialized snapshot to the specified file. Use a fresh path to retain earlier snapshots. The first tokenizer initialization caches the GPT-2 encoding assets and requires internet access. For an offline session, populate and reuse a directory selected through `TIKTOKEN_CACHE_DIR`. Random text is expected until pretraining.
+
+The next phase will select and split a general corpus, implement Colab pretraining and evaluate a common base checkpoint. Separate fine-tuning runs can then specialize independent copies for the three tasks. See the [architecture](docs/LLM_ARCHITECTURE.md), [book source map](docs/BOOK_REFERENCES.md), [Colab setup](docs/COLAB_SETUP.md) and [validation notebook](notebooks/architecture_validation.ipynb).
