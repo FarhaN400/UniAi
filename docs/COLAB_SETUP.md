@@ -1,6 +1,6 @@
 # Validate UniAI on Google Colab
 
-1. Open Google Colab and open `notebooks/architecture_validation.ipynb` from GitHub or upload it. Under **Runtime → Change runtime type**, select an available GPU. CPU also works.
+1. Open Google Colab and open `notebooks/01_architecture_and_alice.ipynb` from GitHub or upload it. Under **Runtime → Change runtime type**, select an available GPU. CPU also works.
 2. In an initial setup cell, use `!git clone <your-UniAI-repository-URL> /content/UniAI` with your own repository URL. Alternatively upload and extract the project into `/content/UniAI`. The checkout needs the new `llm`, `tests/llm`, notebook, and LLM requirements files.
 3. Run the following in a cell. Adjust the working directory if you used another location.
 

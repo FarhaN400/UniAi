@@ -4,7 +4,7 @@
 
 UniAI is an independent, end-to-end academic information assistant built for students of Maulana Abul Kalam Azad University of Technology (MAKAUT), West Bengal. It transforms scattered university PDF circulars into a searchable knowledge base and a conversational web experience with links to supporting documents.
 
-[**Try the web app**](https://uniai.imfarhan-kol.workers.dev/) · [Official notice board](https://makautwb.ac.in/page.php?id=340) · [Architecture](docs/architecture.md) · [Evaluation](backend/evaluation/README.md) · [Custom GPT research](#custom-gpt-research) · [Report an issue](https://github.com/FarhaN400/UniAi/issues)
+[**Try the web app**](https://uniai.imfarhan-kol.workers.dev/) · [Official notice board](https://makautwb.ac.in/page.php?id=340) · [Architecture](docs/architecture.md) · [Evaluation](backend/evaluation/README.md) · [Custom GPT research](#8-custom-gpt-research) · [Report an issue](https://github.com/FarhaN400/UniAi/issues)
 
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
@@ -305,7 +305,25 @@ Alongside the deployed RAG system, UniAI contains a separate PyTorch decoder-onl
 
 Implemented components include token and learned position embeddings, causal multi-head self-attention, LayerNorm, residual blocks, GELU feed-forward layers, next-token datasets, autoregressive generation, checkpoint metadata and independent specialization factories.
 
-The repository includes an [architecture validation notebook](notebooks/architecture_validation.ipynb), a [WikiText-2 Apple Silicon training notebook](notebooks/wikitext2_mac.ipynb) and a [WikiText-103 continuation notebook](notebooks/wikitext103_mac.ipynb). The latter notebooks describe resumable pretraining experiments; their presence does not establish a released, validated pretrained checkpoint or production integration.
+### Training results
+
+[01 · Architecture validation and Alice pilot](notebooks/01_architecture_and_alice.ipynb) used *The Wonderful Wizard of Oz* for validation. The WikiText runs below started from a fresh model in notebook 02. Each subsequent run continued from the previous checkpoint.
+
+Experiments 02–05 evaluated the same 7,764 WikiText-2 validation windows of 32 tokens each. Lower cross-entropy means the model assigned higher probability to the actual next tokens on average.
+
+| Training stage | Mean training loss | WikiText-2 validation loss |
+|---|---:|---:|
+| Random initialization | — | 10.98739 |
+| [02 · WikiText-2](notebooks/02_wikitext2.ipynb) | 6.11810 | 5.89835 |
+| [03 · WikiText-103](notebooks/03_wikitext103.ipynb) | 5.66382 | 5.60070 |
+| [04 · Wikipedia and science books](notebooks/04_wikipedia_and_science.ipynb) | **5.46844** | **5.41310** |
+| [05 · Simple English Wikipedia](notebooks/05_simple_english_wikipedia.ipynb) | 5.95498 | 6.28751 |
+
+Use the validation column to compare stages because the training texts changed. The saved outputs in each notebook show the measurements.
+
+Experiment 05 trained on 1,756 Simple English Wikipedia articles with 128-token windows. Loss on 78 held-out articles at that length fell from 7.73862 to 5.58312. Experiment 04 retained the lowest loss on the original 32-token WikiText-2 benchmark.
+
+### Running the GPT package
 
 ```bash
 # From the repository root, in a suitable Python environment

@@ -34,9 +34,11 @@ The initialization command writes random weights, not a trained assistant. Use a
 
 ## Pretraining experiments
 
-- [Architecture validation](../notebooks/architecture_validation.ipynb): architecture and training mechanics.
-- [WikiText-2 local notebook](../notebooks/wikitext2_mac.ipynb): Apple Silicon experiment, resumable local training and validation.
-- [WikiText-103 continuation](../notebooks/wikitext103_mac.ipynb): continuation from a completed WikiText-2 epoch, with separate data and validation comparison.
+- [01 · Architecture validation and Alice pilot](../notebooks/01_architecture_and_alice.ipynb) covers architecture and training mechanics.
+- [02 · WikiText-2](../notebooks/02_wikitext2.ipynb) establishes the Apple Silicon training and validation baseline.
+- [03 · WikiText-103](../notebooks/03_wikitext103.ipynb) continues from the completed WikiText-2 epoch using fresh articles.
+- [04 · Wikipedia and science books](../notebooks/04_wikipedia_and_science.ipynb) evaluates the model on Wikipedia and held-out science passages.
+- [05 · Simple English Wikipedia](../notebooks/05_simple_english_wikipedia.ipynb) compares 32-token and 128-token windows.
 
 The notebooks define experimental workflows, not evidence that a particular checkpoint is publicly released or production-ready. Preserve dataset split, source/version, tokenizer/config, seeds, training settings, optimizer state and validation measurements alongside each experiment.
 
