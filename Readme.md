@@ -390,7 +390,27 @@ Maulana Abul Kalam Azad University of Technology (MAKAUT), West Bengal
 
 ## Custom GPT foundation
 
-The independent Python package in `llm/` implements the common decoder for future MAKAUT document structuring, query understanding and answer generation. This phase covers random initialization, synthetic architecture tests and inference. The existing application has its own model integration.
+The independent Python package in `llm/` implements the common decoder for future MAKAUT document structuring, query understanding and answer generation. The notebooks record architecture validation and pretraining experiments with the 29,019,136-parameter GPT.
+
+### Training results
+
+[01 · Architecture validation and Alice pilot](notebooks/01_architecture_and_alice.ipynb) used *The Wonderful Wizard of Oz* for validation. The WikiText runs below started from a fresh model in notebook 02. Each subsequent run continued from the previous checkpoint.
+
+Experiments 02–05 evaluated the same 7,764 WikiText-2 validation windows of 32 tokens each. Lower cross-entropy means the model assigned higher probability to the actual next tokens on average.
+
+| Training stage | Mean training loss | WikiText-2 validation loss |
+|---|---:|---:|
+| Random initialization | — | 10.98739 |
+| [02 · WikiText-2](notebooks/02_wikitext2.ipynb) | 6.11810 | 5.89835 |
+| [03 · WikiText-103](notebooks/03_wikitext103.ipynb) | 5.66382 | 5.60070 |
+| [04 · Wikipedia and science books](notebooks/04_wikipedia_and_science.ipynb) | **5.46844** | **5.41310** |
+| [05 · Simple English Wikipedia](notebooks/05_simple_english_wikipedia.ipynb) | 5.95498 | 6.28751 |
+
+Use the validation column to compare stages because the training texts changed. The saved outputs in each notebook show the measurements.
+
+Experiment 05 trained on 1,756 Simple English Wikipedia articles with 128-token windows. Loss on 78 held-out articles at that length fell from 7.73862 to 5.58312. Experiment 04 retained the lowest loss on the original 32-token WikiText-2 benchmark.
+
+### Running the GPT package
 
 | Location | Contents |
 |---|---|
@@ -414,4 +434,4 @@ python -m pytest tests/llm -q -rs
 
 Initialization writes a randomly initialized snapshot to the specified file. Use a fresh path to retain earlier snapshots. The first tokenizer initialization caches the GPT-2 encoding assets and requires internet access. For an offline session, populate and reuse a directory selected through `TIKTOKEN_CACHE_DIR`. Random text is expected until pretraining.
 
-The next phase will select and split a general corpus, implement Colab pretraining and evaluate a common base checkpoint. Separate fine-tuning runs can then specialize independent copies for the three tasks. See the [architecture](docs/LLM_ARCHITECTURE.md), [book source map](docs/BOOK_REFERENCES.md), [Colab setup](docs/COLAB_SETUP.md) and [validation notebook](notebooks/architecture_validation.ipynb).
+See the [architecture](docs/LLM_ARCHITECTURE.md), [book source map](docs/BOOK_REFERENCES.md) and [Colab setup](docs/COLAB_SETUP.md).
