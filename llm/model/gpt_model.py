@@ -17,9 +17,18 @@ class GPTModel(nn.Module):
         self.final_norm = LayerNorm(cfg.emb_dim)
         self.out_head = nn.Linear(cfg.emb_dim, cfg.vocab_size, bias=False)
 
-    def forward(self, ids: torch.Tensor) -> torch.Tensor:
+    def forward(self, ids: torch.Tensor,
+                output_positions: torch.Tensor | None = None) -> torch.Tensor:
         hidden = self.trf_blocks(self.embeddings(ids))
-        return self.out_head(self.final_norm(hidden))  # raw (B,T,V) logits
+        hidden = self.final_norm(hidden)
+        if output_positions is not None:
+            if output_positions.ndim != 1 or output_positions.numel() < 1:
+                raise ValueError("output_positions must be a non-empty 1D tensor")
+            if (output_positions.min().item() < 0
+                    or output_positions.max().item() >= hidden.size(1)):
+                raise ValueError("output_positions contains an out-of-range position")
+            hidden = hidden.index_select(1, output_positions.to(hidden.device))
+        return self.out_head(hidden)  # raw (B,T,V) logits
 
     def parameter_stats(self) -> dict[str, int]:
         return {

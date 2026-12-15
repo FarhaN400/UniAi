@@ -43,4 +43,9 @@ class GPTConfig:
 
 
 UNIAI_SMALL = GPTConfig()
+# Notice extraction needs substantially more source context than the original
+# 512-token language-model experiments. Keep the original profile unchanged
+# for reproducibility and use this profile for the task-specific checkpoint.
+NOTICE_CONTEXT_LENGTH = 4096
+UNIAI_NOTICE = GPTConfig(context_length=NOTICE_CONTEXT_LENGTH)
 GPT_CONFIG_124M = GPTConfig(context_length=1024, emb_dim=768, n_heads=12, n_layers=12)
