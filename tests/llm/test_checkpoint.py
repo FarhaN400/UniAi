@@ -1,6 +1,8 @@
 import pytest
 import torch
-from llm.checkpoint.checkpoint_manager import load_checkpoint, save_random_checkpoint
+from llm.checkpoint.checkpoint_manager import (
+    extend_checkpoint_context, load_checkpoint, save_random_checkpoint,
+)
 from llm.config.gpt_config import GPTConfig
 from llm.model.gpt_model import GPTModel
 from llm.specialization.model_factory import create_specialization
@@ -39,3 +41,21 @@ def test_restore_and_copy(tmp_path):
     path.write_bytes(b"corrupt")
     with pytest.raises(ValueError):
         load_checkpoint(path, tok)
+
+
+def test_extend_context_preserves_checkpoint_and_increases_position_table(tmp_path):
+    tok = GPTTokenizer()
+    source = tmp_path / "source.pth"
+    output = tmp_path / "extended.pth"
+    model = GPTModel(GPTConfig(tok.vocab_size, 4, 4, 1, 1, 0)).eval()
+    save_random_checkpoint(model, source, tok)
+
+    config = extend_checkpoint_context(source, output, tok, context_length=8)
+    restored = load_checkpoint(output, tok)
+
+    assert config.context_length == 8
+    assert restored.cfg.context_length == 8
+    assert restored.embeddings.pos_emb.weight.shape[0] == 8
+    assert torch.equal(model.embeddings.tok_emb.weight,
+                       restored.embeddings.tok_emb.weight)
+    assert torch.equal(model.out_head.weight, restored.out_head.weight)

@@ -29,3 +29,11 @@ def test_forward_backward(device, bias):
     assert all(p.grad is not None and p.grad.isfinite().all() for p in model.parameters())
     with pytest.raises(ValueError, match="context"):
         model(torch.cat([ids, ids], dim=1))
+
+
+def test_forward_can_return_only_selected_output_positions():
+    model = GPTModel(GPTConfig(13, 6, 8, 2, 1, 0)).eval()
+    ids = torch.tensor([[0, 1, 2, 3, 4, 5]])
+    positions = torch.tensor([3, 5])
+    logits = model(ids, output_positions=positions)
+    assert logits.shape == (1, 2, 13)
