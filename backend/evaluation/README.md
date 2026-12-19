@@ -106,3 +106,35 @@ Use a versioned question set and manually labelled relevant notice IDs/URLs and 
 These are recommended metrics, not scores already produced by the runner. Retrieval rankings and claim-level labels require additional instrumentation or human review. A cited source can be official and still be irrelevant. For multi-turn evaluation, also verify that each answer uses the correct active notice and does not inherit unrelated citations.
 
 Report numerator, denominator, exclusions and failure categories. Do not combine failed requests, abstentions and factual errors into an unexplained single accuracy number. Keep result files with reproducible run metadata; remove private conversation IDs and sensitive data before publishing. No live run or accuracy score is asserted here.
+
+
+## Score reviewed results
+
+After manually checking the exact cited PDFs, fill in the CSV review columns:
+- `manual_verdict`: `pass` or `fail` for a completed answer.
+- `supported_citations`: count of distinct cited URLs that actually support the answer; leave blank if unreviewed.
+- `checkable_claims` and `supported_claims`: count factual assertions and those backed by the cited evidence; leave both blank when unreviewed.
+
+Then run:
+
+```bash
+python backend/evaluation/score_results.py backend/evaluation/results_50.csv
+```
+
+The report separates HTTP success, human review coverage, answer pass rate,
+citation precision, claim factuality and successful-request latency (nearest-rank
+p50/p95). Blank review cells do not become zero or a passing grade; each score
+shows its denominator. A null rate means there is no reviewed denominator.
+Retrieval Recall@k and MRR still need labelled relevant notice IDs and the
+actual pre-generation retrieval rankings; final citations alone are not a
+retrieval benchmark.
+
+Run the offline answer-routing and evidence regressions with:
+
+```bash
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_answer_accuracy_routing.py' -v
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_evaluation_scores.py' -v
+```
+
+These tests use synthetic notices and fake services. They do not establish
+production answer accuracy.

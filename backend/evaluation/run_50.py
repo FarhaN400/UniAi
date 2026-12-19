@@ -21,6 +21,7 @@ FIELDS = [
     "id", "category", "question", "expected_behavior", "status",
     "latency_seconds", "response", "sources", "source_domain_check",
     "manual_verdict", "reviewer_notes",
+    "supported_citations", "checkable_claims", "supported_claims",
 ]
 
 
@@ -153,3 +154,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

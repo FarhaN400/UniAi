@@ -104,7 +104,7 @@ def _explicit_issue_date(question):
     text = str(question or "").lower()
     marker = re.search(
         r"\b(?:notice|notification|circular|order)\b[^.!?]{0,100}?"
-        r"\b(?:dated|issued\s+on|published\s+on)\s+", text
+        r"\b(?:dated(?:\s+on)?|issued\s+on|published\s+on)\s+", text
     )
     if not marker:
         return None
@@ -1012,6 +1012,8 @@ def enforce_source_scope(question, records):
     loosely related PDFs: missing verified matches is safer.
     """
     topics = detect_search_topics(question)
+    issue_date = _requested_issue_date_any_position(question)
+    rounds = _requested_rounds(question)
     kept = []
     for record in records:
         if not isinstance(record, dict):
@@ -1019,6 +1021,10 @@ def enforce_source_scope(question, records):
         if topics and not _search_topic_matches(record, topics):
             continue
         if not _question_scope_matches(question, record):
+            continue
+        if issue_date is not None and official_issue_date(record) != issue_date:
+            continue
+        if rounds and not (rounds & _record_rounds(record)):
             continue
         kept.append(record)
     return kept
@@ -1032,10 +1038,13 @@ def _year_scope_matches(record, year):
 def _requested_issue_date_any_position(question):
     """Only interpret a calendar date as issue date when explicitly requested."""
     lower = str(question or "").lower()
-    if not re.search(r"\b(?:issued|published|dated)\s+on\b|\bnotices?\s+(?:of|from)\s+\d", lower):
+    explicit = _explicit_issue_date(question)
+    if explicit is not None:
+        return explicit
+    if not re.search(r"\b(?:issued|published)\s+on\b|\bdated(?:\s+on)?\s+\d|\b(?:notices?|notifications?|circulars?)\s+(?:of|from)\s+\d", lower):
         return None
-    match = re.search(r"\b(\d{1,2})\s+(" +
-        "|".join(MONTH_NUMBERS) + r")\s+(20\d{2})\b", lower)
+    match = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(" +
+        "|".join(MONTH_NUMBERS) + r")\s*,?\s+(20\d{2})\b", lower)
     if match:
         day, month, year = match.groups()
         try:
@@ -1099,6 +1108,7 @@ def retrieve_filtered_notices(question, top_k=5, *, force_year=None,
     ):
         return []
     target_date = issue_date or _requested_issue_date_any_position(question)
+    rounds = _requested_rounds(question)
     # A date request is narrower than a year request. Its calendar date is
     # already checked against the official issue_date.
     records = notices_collection.find({"status": "processed"})
@@ -1111,6 +1121,8 @@ def retrieve_filtered_notices(question, top_k=5, *, force_year=None,
         if session is not None and not matches_session(record, session):
             continue
         if target_date is not None and official_issue_date(record) != target_date:
+            continue
+        if rounds and not (rounds & _record_rounds(record)):
             continue
         issued_year_request = bool(re.search(
             r"\b(?:issued|published|dated)\s+in\s+20\d{2}\b",
@@ -1178,3 +1190,4 @@ def retrieve_flexible_context(question, top_k=5):
         expand_academic_query(question), top_k=max(12, min(24, top_k * 3))
     )
     return enforce_source_scope(question, semantic)[:max(0, int(top_k))]
+

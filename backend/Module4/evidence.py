@@ -266,8 +266,44 @@ def build_evidence_bundle(records, question, context_builder, snippet_extractor)
 
 
 def _significant_numbers(value):
-    """Normalize dates, ranges and time tokens without trusting model citations."""
-    return {str(int(x)) for x in re.findall(r"\d+", value)}
+    """Normalize comma-grouped amounts without splitting dates/time components."""
+    normalized = re.sub(r"(?<=\d),(?=\d{3}(?:\D|$))", "", value)
+    numbers = {str(int(x)) for x in re.findall(r"\d+", normalized)}
+    # A month expressed as a word still establishes its numeric equivalent.
+    for day in _complete_dates(value):
+        numbers.update(map(str, (day.day, day.month, day.year)))
+    return numbers
+
+
+def _complete_dates(text):
+    """Canonical full dates, not an unordered bag of days/months/years.
+
+    Only handles explicit, complete calendar dates (including common day ranges).
+    Partial dates still go through the existing numeric/month checks.
+    """
+    result = set()
+
+    def add(day, month, year):
+        try:
+            result.add(date(int(year), int(month), int(day)))
+        except (TypeError, ValueError):
+            pass
+
+    for match in re.finditer(r"\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b", text):
+        year, month, day = match.groups()
+        add(day, month, year)
+    for match in re.finditer(r"\b(\d{1,2})[-/](\d{1,2})[-/](20\d{2})\b", text):
+        add(*match.groups())
+    months = "|".join(sorted(_MONTHS, key=len, reverse=True))
+    for match in re.finditer(
+        rf"\b(?:(\d{{1,2}})\s*[-–—]\s*)?(\d{{1,2}})(?:st|nd|rd|th)?"
+        rf"\s+({months})\.?\s*,?\s+(20\d{{2}})\b", text, re.I
+    ):
+        first, day, month, year = match.groups()
+        add(day, _MONTHS[month.casefold()], year)
+        if first:
+            add(first, _MONTHS[month.casefold()], year)
+    return result
 
 
 def validate_claims(claims, evidence, records_by_id, debug=False):
@@ -321,6 +357,11 @@ def validate_claims(claims, evidence, records_by_id, debug=False):
         missing_months = _date_months(statement) - _date_months(original_text)
         if missing_months:
             reject(f"unsupported date months: {sorted(missing_months)}")
+            continue
+        cited_dates = _complete_dates(original_text)
+        claim_dates = _complete_dates(statement)
+        if cited_dates and not claim_dates.issubset(cited_dates):
+            reject("complete date not established by cited references")
             continue
         if "%" in statement and "%" not in original_text and "percent" not in original_text.casefold():
             reject("unsupported percentage")
@@ -483,3 +524,4 @@ def sources_from_records(records):
             "date": issue_date,
         })
     return sources
+

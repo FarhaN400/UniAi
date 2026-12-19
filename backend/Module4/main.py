@@ -581,7 +581,8 @@ def _verified_application_deadline(question, record):
     )
     if not deadline_words:
         return None
-    if re.search(r"\b(?:reporting|report|verification|merit\s+list|fee\s+payment)\b", q):
+    if re.search(r"\b(?:reporting|report|verification|merit\s+list|fee\s+payment|"
+                 r"exam(?:ination)?\s+forms?|registration)\b", q):
         return None  # Other dates must be answered from their own evidence.
 
     info = record.get("structured_data") or {}
@@ -601,13 +602,13 @@ def _verified_application_deadline(question, record):
         details.append(str(points))
     # Require the specific last date in a sentence explicitly about applying.
     if not any(deadline in detail and re.search(
-        r"\b(?:apply|applying|applications?|submit|submission)\b",
+        r"\b(?:apply|applying|applications?)\b",
         detail, re.I,
     ) for detail in details):
         return None
 
     if re.search(r"\b(?:applications?|apply|applying|submission)\b", q):
-        return f"The last date to apply online is {deadline}."
+        return f"The application deadline is {deadline}."
     # Generic 'what is its deadline?' is safe only because the same record
     # explicitly identifies its last_date as an application deadline.
     return f"The application deadline is {deadline}."
@@ -1234,7 +1235,7 @@ def _field_answer(question, record, field=None):
         return (f"I cannot confirm an explicit reopening date from the extracted "
                 f"details of '{title}'. Closure dates do not automatically "
                 f"establish a reopening date. Please check the original PDF.\n{source}")
-    if field == "source" or re.search(r"\b(?:official\s+(?:pdf\s+)?(?:source|link)|pdf\s+(?:source|link)|source\s+url)\b", lower):
+    if field == "source" or (field is None and re.search(r"\b(?:official\s+(?:pdf\s+)?(?:source|link)|pdf\s+(?:source|link)|source\s+url)\b", lower)):
         return f"Source for '{title}':\n{source}"
     if field == "reference_number":
         value = sd.get("reference_no")
@@ -1244,7 +1245,7 @@ def _field_answer(question, record, field=None):
         value = sd.get("issue_date")
         return (f"Issue date: {_plain(value)}\n{source}" if value
                 else f"The issue date is not available in the extracted record.\n{source}")
-    if field == "deadline" or re.search(r"\b(?:deadline|last\s+date|due\s+date)\b", lower):
+    if field == "deadline" or (field is None and re.search(r"\b(?:deadline|last\s+date|due\s+date)\b", lower)):
         verified = _verified_application_deadline(question, record)
         if verified:
             return f"{verified}\n{source}"
@@ -1255,10 +1256,15 @@ def _field_answer(question, record, field=None):
                     f"An extracted reporting/verification last date is not necessarily "
                     f"an application deadline. Please consult the PDF.\n{source}")
         if date_value:
+            if re.search(r"\b(?:registration|reporting|verification|payment|"
+                         r"exam(?:ination)?\s+forms?|form\s+submission)\b", lower):
+                # A generic schema last_date need not be the deadline the
+                # student asked about. Let cited evidence establish the action.
+                return None
             return (f"The extracted notice lists a last date of {_plain(date_value)}. "
                     f"Check the PDF to confirm which action it applies to.\n{source}")
         return f"I could not verify a deadline from this notice's extracted details.\n{source}"
-    if field == "fees" or re.search(r"\b(?:application\s+fee|fees?|charges?)\b", lower):
+    if field == "fees" or (field is None and re.search(r"\b(?:application\s+fee|fees?|charges?)\b", lower)):
         if (re.search(r"\bboth\b", lower) and
                 re.search(r"\bapplication\s+fees?\b", lower) and
                 re.search(r"\badmission\s+fees?\b", lower)):
@@ -1383,7 +1389,15 @@ def _is_list_request(question, parsed=None):
     # "Give me the eligibility criteria" requests facts; "list notices about
     # eligibility" requests notice results even though a field was detected.
     if getattr(parsed, "requested_field", None):
-        return plural_notice_request
+        # A plural noun elsewhere in a question is not the requested object:
+        # "What are the deadlines in these notices?" asks for deadlines.
+        # Explicitly requesting a set of notices about a field remains a list.
+        return bool(re.search(
+            rf"\b(?:list|find|show|give|provide|display|which|what|any|are\s+there)\s+"
+            rf"(?:(?:me|us|all|the|some|any|latest|recent|official|university|"
+            rf"first|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+)*"
+            rf"{plural}\b", lower
+        ))
     temporal_list = bool(re.search(
         r"\b(?:latest|recent|new|most\s+recent)\b[^.!?]{0,70}\b(?:notices|notifications|circulars)\b",
         lower,
@@ -1811,8 +1825,14 @@ def ask_uniai(question, state=None):
                                f"The original list contains {len(original_list)} notices. "
                                f"Please choose 1–{len(original_list)}.")
         selected = original_list[ordinal - 1]
-        if re.search(r"\b(?:explain|details?|summary|summari[sz]e|describe)\b", question, re.I):
+        if parsed.requested_field is not None:
+            answer = _field_answer(question, selected, parsed.requested_field)
+            if answer is None:
+                return _safe_grounded_answer(question, [selected], st, preserve=True)
+        elif re.search(r"\b(?:explain|details?|summary|summari[sz]e|describe)\b", question, re.I):
             answer = _structured_notice_overview(selected)
+        elif re.search(r"\b(?:what|when|where|who|why|how)\b", question, re.I):
+            return _safe_grounded_answer(question, [selected], st, preserve=True)
         else:
             answer = format_notice_line(selected)
         return _save_reply(st, question, answer, records=[selected], active=selected,
@@ -1827,6 +1847,8 @@ def ask_uniai(question, state=None):
         st.clear_active_notice()
     named_topics = detect_search_topics(question)
     explicit_year = re.search(r"\b(20\d{2})\b", question)
+    issue_date = _requested_issue_date_any_position(question)
+    comparison = _is_comparison_query(question)
     is_new_search = bool(re.search(r"\b(?:find|search|list)\b", question, re.I)) or (
         bool(re.search(r"\b(?:show|give|are\s+there)\b", question, re.I))
         and bool(named_topics or explicit_year or re.search(
@@ -1846,25 +1868,32 @@ def ask_uniai(question, state=None):
         question, re.I,
     ):
         is_new_search = False
-    # A single active notice owns field questions, even when its topic is
-    # mentioned explicitly (e.g. "When will the hostel reopen?").
-    # Global latest/today/yesterday requests remain fresh searches.
+    # Reuse an active record only for a genuine contextual follow-up.
+    # A field request alone does not identify the previous document.
     global_temporal = parsed.intent in ("latest_notices", "today_notices", "yesterday_notices")
-    if active is not None and not changed and not is_new_search and not global_temporal and (
-        parsed.intent == "notice_followup" or parsed.use_active_notice or
-        parsed.requested_field is not None or
-        re.search(r"\b(?:this\s+notice|that\s+notice|its|there|it)\b", question, re.I)
-    ):
+    fresh_scope = bool(explicit_year or issue_date or comparison or global_temporal
+                       or re.search(r"\b(?:latest|most\s+recent|newest|updated|revised)\b", question, re.I))
+    contextual = parsed.intent == "notice_followup" or parsed.use_active_notice
+    if active is not None and not changed and not is_new_search and not fresh_scope and contextual:
         result = _field_answer(question, active, parsed.requested_field)
         if result is not None:
             return _save_reply(st, question, result, records=[active], active=active,
                                preserve=True)
         return _safe_grounded_answer(question, [active], st, preserve=True)
 
+    if active is not None:
+        st.clear_active_notice()
+
+    if parsed.intent == "multi_notice_followup":
+        earlier = st.get_last_answer_records()
+        if len(earlier) >= 2:
+            return _safe_grounded_answer(question, earlier, st, preserve=True)
+        return _save_reply(st, question, "Please choose two notices to compare first.")
+
     # Do not start a new database search for generic facts about one of several
     # previously displayed notices. Require disambiguation instead.
     if (active is None and len(st.get_last_notice_records()) > 1
-            and not is_new_search and not named_topics and not explicit_year
+            and not is_new_search and not named_topics and not fresh_scope
             and (parsed.requested_field is not None or re.search(
                 r"\b(?:what|when|where|who|how|explain|its|this|that|there)\b",
                 question, re.I,
@@ -1873,18 +1902,12 @@ def ask_uniai(question, state=None):
                            f"Choose a number from 1 to {len(st.get_last_notice_records())}.")
 
     # An under-specified question after a multi-notice list requires selection.
-    if not is_new_search and parsed.intent == "notice_followup" and not active:
+    if not is_new_search and not fresh_scope and parsed.intent == "notice_followup" and not active:
         if len(st.get_last_notice_records()) > 1:
             return _save_reply(st, question, "Which notice do you mean? "
                                f"Choose a number from 1 to {len(st.get_last_notice_records())}.")
 
-    if parsed.intent == "multi_notice_followup":
-        earlier = st.get_last_answer_records()
-        if len(earlier) >= 2:
-            return _safe_grounded_answer(question, earlier, st, preserve=True)
-        return _save_reply(st, question, "Please choose two notices to compare first.")
-
-    if _is_comparison_query(question):
+    if comparison:
         try:
             compared = _compare_hostel_and_holiday(question, st)
             if compared is not None:
@@ -1899,11 +1922,16 @@ def ask_uniai(question, state=None):
     # Chronological global requests do not hit Pinecone or Groq.
     is_pure_latest = (parsed.intent in ("latest_notices", "today_notices", "yesterday_notices")
                       and not named_topics and not explicit_year)
-    issue_date = _requested_issue_date_any_position(question)
     topic_specific = bool(named_topics)
     try:
         requested = getattr(parsed, "count", None) or extract_requested_count(question)
         count = min(10, max(1, int(requested or (1 if _is_single_target(question, parsed) else 5))))
+        if (not _is_list_request(question, parsed)
+                and (issue_date is not None or parsed.requested_field in ("deadline", "fees"))
+                and not re.search(r"\b(?:latest|most\s+recent|newest)\b", question, re.I)):
+            # A singular "notice" does not prove there is only one candidate.
+            # Fetch enough candidates to detect ambiguity before answering.
+            count = max(5, count)
         if is_pure_latest:
             from retrieve import retrieve_time_based
             if parsed.intent == "today_notices":
@@ -1967,8 +1995,31 @@ def ask_uniai(question, state=None):
                 active=cited[0] if len(cited) == 1 else None,
             )
 
-    if (len(records) > 1 and not is_pure_latest
+    if (issue_date is not None and len(records) > 1
             and not _is_list_request(question, parsed)
+            and (parsed.requested_field is not None or re.search(
+                r"\b(?:what|when|where|who|how|why|explain|describe)\b", question, re.I))):
+        return _save_reply(
+            st, question,
+            "Several processed notices match that issue date. Which notice do you mean?\n\n"
+            + format_notice_list(records), records=records,
+        )
+
+    if (len(records) > 1 and parsed.requested_field in ("deadline", "fees")
+            and not _is_list_request(question, parsed)
+            and not explicit_year
+            and not re.search(r"\b(?:latest|most\s+recent|newest)\b", question, re.I)):
+        # Different notices may describe different years/rounds and actions.
+        # Never silently take the first fee or deadline for an underspecified question.
+        return _save_reply(
+            st, question,
+            "I found multiple potentially relevant notices. Please choose the notice "
+            "or specify the academic year/round so I can verify the exact amount or date.\n\n"
+            + format_notice_list(records), records=records,
+        )
+
+    if (len(records) > 1 and not _is_list_request(question, parsed)
+            and not (is_pure_latest and parsed.requested_field is None)
             and issue_date is None):
         direct = _direct_fact_answer(question, records, parsed)
         if direct is not None:
@@ -2000,7 +2051,10 @@ def ask_uniai(question, state=None):
                 + "\n\n".join(sections), records=chosen,
             )
 
-    if _is_list_request(question, parsed) or is_pure_latest or issue_date is not None:
+    if (_is_list_request(question, parsed)
+            or (is_pure_latest and parsed.requested_field is None)
+            or (issue_date is not None and parsed.requested_field is None
+                and not re.search(r"\b(?:what|when|where|who|how|why|explain|describe)\b", question, re.I))):
         content = (format_notice_list(records) if len(records) > 1
                    else format_notice_line(records[0]))
         requested_total = getattr(parsed, "count", None) or extract_requested_count(question)
@@ -2035,3 +2089,4 @@ if __name__ == "__main__":
 
         answer = ask_uniai(question, state=cli_state)
         print(f"\nUniAI: {answer}\n")
+

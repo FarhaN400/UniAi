@@ -1,0 +1,32 @@
+name: UniAI answer accuracy regressions
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/Module4/**'
+      - 'backend/retrieve.py'
+      - 'backend/evaluation/**'
+      - 'backend/tests/**'
+      - '.github/workflows/answer_accuracy.yml'
+  pull_request:
+    paths:
+      - 'backend/Module4/**'
+      - 'backend/retrieve.py'
+      - 'backend/evaluation/**'
+      - 'backend/tests/**'
+      - '.github/workflows/answer_accuracy.yml'
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pydantic>=2,<3'
+      - name: Test routing and evaluation metrics
+        env:
+          PYTHONPATH: backend
+        run: |
+          python -m unittest discover -s backend/tests -p 'test_answer_accuracy_routing.py' -v
+          python -m unittest discover -s backend/tests -p 'test_evaluation_scores.py' -v

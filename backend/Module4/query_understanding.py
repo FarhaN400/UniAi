@@ -162,15 +162,23 @@ COUNT_WORDS = {
 
 def _extract_requested_field(text):
     text_clean = str(text or "").lower()
-    if any(k in text_clean for k in ["official source", "source url", "source link", "source", "url", "official link", "link"]):
+    # Match the requested object first when the question explicitly names it.
+    # "Source of the fee notice" is a source request; "fee with its source"
+    # remains a fee request.
+    if re.search(r"^\s*(?:what\s+(?:is|are)|where\s+is|(?:give|show|provide|send)\s+(?:me\s+)?|"
+                 r"can\s+you\s+(?:give|show|provide|send)\s+(?:me\s+)?)\s*"
+                 r"(?:the\s+|its\s+|an?\s+)?(?:official\s+)?(?:pdf\s+)?"
+                 r"(?:sources?|urls?|links?)\b", text_clean):
         return "source"
+    if re.search(r"^\s*(?:what|which)\s+(?:are\s+the\s+)?(?:documents?|papers|certificates?)\b", text_clean):
+        return "documents"
     if any(k in text_clean for k in ["deadline", "last date", "end date", "due date"]):
         return "deadline"
     if any(k in text_clean for k in ["issue date", "issued date", "when was it issued", "when was it published", "published date", "date of issue", "when was this issued"]):
         return "issue_date"
     if any(k in text_clean for k in ["reference number", "reference no", "ref no", "ref number", "reference"]):
         return "reference_number"
-    if any(k in text_clean for k in ["application fee", "fees", "fee", "cost", "amount", "charge", "charges"]):
+    if re.search(r"\b(?:fees?|costs?|amounts?|charges?)\b", text_clean):
         return "fees"
     if any(k in text_clean for k in ["document", "documents", "docs", "certificate",
                                    "mark sheet", "marksheet", "photo", "admit card",
@@ -189,6 +197,8 @@ def _extract_requested_field(text):
         return "procedure"
     if any(k in text_clean for k in ["contact", "email", "phone", "helpline"]):
         return "contact"
+    if re.search(r"\b(?:sources?|urls?|links?)\b", text_clean):
+        return "source"
     if any(k in text_clean for k in ["in details", "in detail", "tell me more", "explain it in detail", "explain it", "details", "summary", "summarize", "what does this notice say", "what does this mean"]):
         return "details"
     return None
@@ -214,25 +224,23 @@ def _extract_ordinal_from_text(text):
     if re.search(r"\b(?:the\s+)?last\s+one\b", text_clean) or re.fullmatch(r"(?:show|tell\s+me\s+about\s+)?the\s+last(?:\s+one)?", text_clean):
         return -1
 
-    # Pattern: "2nd notice", "the second one", "1st notification"
+    # Require a list-item noun, or a standalone selection command.
+    # "What was issued on 2nd October?" is a date, not notice #2.
     words_pattern = "|".join(ORDINAL_WORDS.keys())
-    p1 = re.search(r"\b(?:the\s+)?(\d+)(?:st|nd|rd|th)\s+(?:one|notice|notification|result|circular)?\b", text_clean)
-    if p1:
-        return int(p1.group(1))
-
-    p2 = re.search(rf"\b(?:the\s+)?({words_pattern})\s+(?:one|notice|notification|result|circular)?\b", text_clean)
-    if p2:
-        return ORDINAL_WORDS[p2.group(1)]
-
-    # Direct short command: "the second one", "show the 3rd", "tell me about the 2nd one"
-    p3 = re.search(r"\b(?:second|third|fourth|fifth|first|2nd|3rd|4th|5th|1st)\b", text_clean)
-    if p3 and ("tell" in text_clean or "show" in text_clean or "about" in text_clean or len(text_clean.split()) <= 4):
-        matched = p3.group(0)
-        if matched in ORDINAL_WORDS:
-            return ORDINAL_WORDS[matched]
-        digit_m = re.match(r"(\d+)", matched)
-        if digit_m:
-            return int(digit_m.group(1))
+    item = re.search(
+        rf"\b(?P<word>{words_pattern}|\d+(?:st|nd|rd|th))\s+"
+        r"(?:one|notice|notification|result|circular)\b",
+        text_clean,
+    )
+    if not item:
+        item = re.fullmatch(
+            rf"(?:now\s+|show\s+|explain\s+|tell\s+me\s+about\s+)?"
+            rf"(?:the\s+)?(?P<word>{words_pattern}|\d+(?:st|nd|rd|th))",
+            text_clean,
+        )
+    if item:
+        word = item.group("word")
+        return ORDINAL_WORDS[word] if word in ORDINAL_WORDS else int(re.match(r"\d+", word).group())
 
     return None
 
@@ -507,6 +515,7 @@ def _temporal_result(text, intent):
         needs_retrieval=True, use_active_notice=False,
         temporal_scope=scope,
         count=_extract_count_from_text(str(text or "")),
+        requested_field=_extract_requested_field(text),
     )
 
 
@@ -543,6 +552,15 @@ def fallback_understand_query(message: str, state=None) -> QueryUnderstandingRes
     if temporal_intent:
         return _temporal_result(text, temporal_intent)
 
+    if (state is not None and len(state.get_last_answer_records()) >= 2
+            and re.search(r"\b(?:these|those|both|which of them)\b", text_lower)
+            and re.search(r"\b(?:notices?|deadlines?|dates?|documents?|fees?|compare|earlier|later)\b", text_lower)
+            and not re.search(r"\b(?:latest|recent|new|other|20\d{2})\b", text_lower)):
+        return QueryUnderstandingResult(
+            intent="multi_notice_followup", standalone_query=text,
+            needs_retrieval=False, requested_field=_extract_requested_field(text),
+        )
+
     # --------------------------------------------------
     # Priority 2: Explicit Ordinal Reference
     # --------------------------------------------------
@@ -560,6 +578,7 @@ def fallback_understand_query(message: str, state=None) -> QueryUnderstandingRes
             needs_retrieval=False,
             use_active_notice=False,
             ordinal=ordinal,
+            requested_field=_extract_requested_field(text),
         )
 
     # --------------------------------------------------
@@ -594,7 +613,7 @@ def fallback_understand_query(message: str, state=None) -> QueryUnderstandingRes
         req_field = _extract_requested_field(text)
 
         demonstrative_ref = any(term in text_lower for term in [
-            "this notice", "that notice", "the notice", "this circular", "this notification",
+            "this notice", "that notice", "this circular", "this notification",
             "about this", "of this", "for this", "about it", "of it", "for it", "in this",
             "same notice", "this one", "that one", "for that notice", "for this notice"
         ])
@@ -613,10 +632,15 @@ def fallback_understand_query(message: str, state=None) -> QueryUnderstandingRes
         ]
 
         is_followup = (
-            demonstrative_ref or
-            (req_field is not None and len(text_clean.split()) <= 7 and not explicit_topic and not year_match) or
-            any(phrase in text_clean for phrase in followup_phrases) and not (explicit_topic or year_match) or
-            (len(text_clean.split()) <= 4 and not explicit_topic and not year_match)
+            demonstrative_ref or bool(re.search(r"\b(?:its|it|there)\b", text_clean)) or
+            (req_field is not None and re.fullmatch(
+                r"(?:and\s+|what\s+about\s+)?(?:the\s+|its\s+)?"
+                r"(?:deadline|last date|due date|fees?|application fee|admission fee|"
+                r"eligibility|requirements|documents?|source|link|venue|location|"
+                r"timing|time|procedure|process|contact|reference number|issue date)", text_clean
+            ) and not explicit_topic and not year_match) or
+            any(text_clean == phrase for phrase in followup_phrases) and not (explicit_topic or year_match) or
+            (text_clean in {"why", "how", "when", "where", "what else", "more", "explain", "details"} and not explicit_topic and not year_match)
         )
 
         if is_followup:
@@ -642,6 +666,7 @@ def fallback_understand_query(message: str, state=None) -> QueryUnderstandingRes
             needs_retrieval=True,
             temporal_scope="today",
             count=count,
+            requested_field=_extract_requested_field(text),
         )
 
     if re.search(r"\b(?:what\s+notices|any\s+notices?)\s+(?:came|published|released|issued)?\s+yesterday\b", text_lower) or \
@@ -653,6 +678,7 @@ def fallback_understand_query(message: str, state=None) -> QueryUnderstandingRes
             needs_retrieval=True,
             temporal_scope="yesterday",
             count=count,
+            requested_field=_extract_requested_field(text),
         )
 
     latest_patterns = [
@@ -673,6 +699,7 @@ def fallback_understand_query(message: str, state=None) -> QueryUnderstandingRes
             needs_retrieval=True,
             temporal_scope="latest",
             count=count,
+            requested_field=_extract_requested_field(text),
         )
 
     # --------------------------------------------------
@@ -768,6 +795,7 @@ def understand_query(message: str, state=None) -> QueryUnderstandingResult:
             needs_retrieval=False,
             use_active_notice=False,
             ordinal=ordinal,
+            requested_field=_extract_requested_field(message),
         )
 
     # Hard guarantee: an explicit switch (CET registration after hostel, etc.)
@@ -838,3 +866,4 @@ def understand_query(message: str, state=None) -> QueryUnderstandingResult:
         pass
 
     return fallback_understand_query(message, state)
+
