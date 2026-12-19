@@ -10,8 +10,10 @@ from dotenv import load_dotenv
 from pymongo import MongoClient, ReturnDocument
 
 from ocr import extract_pdf_text, ocr_extract_pdf
-from prompt import notice_extraction_prompt as prompt, parser
-from schema import NoticeSchema
+from prompt import notice_extraction_prompt as prompt, chunk_extraction_prompt, parser
+from schema import NoticeSchema, ChunkExtractionSchema
+from pydantic import ValidationError
+from langchain_core.exceptions import OutputParserException
 
 
 # =====================================================
@@ -52,6 +54,7 @@ MAX_PDF_BYTES = 25 * 1024 * 1024
 AUTO_APPROVE_LONG_NOTICES = os.getenv("AUTO_APPROVE_LONG_NOTICES", "0") == "1"
 
 chain = prompt | llm | parser
+chunk_chain = chunk_extraction_prompt | llm | parser
 
 
 # =====================================================
@@ -100,14 +103,29 @@ def sha256_file(path):
 # 4. STRUCTURED EXTRACTION + PYDANTIC
 # =====================================================
 
-def extract_structured_data(text):
-    result = chain.invoke({
-        "text": text
-    })
-
-    validated = NoticeSchema.model_validate(result)
-
-    return validated.model_dump()
+def extract_structured_data(text, *, partial=False):
+    schema = ChunkExtractionSchema if partial else NoticeSchema
+    extraction_chain = chunk_chain if partial else chain
+    request_text = text
+    for attempt in range(2):
+        try:
+            result = extraction_chain.invoke({"text": request_text})
+            return schema.model_validate(result).model_dump()
+        except (ValidationError, OutputParserException) as error:
+            if attempt == 1:
+                raise
+            if isinstance(error, ValidationError):
+                fields = ", ".join(
+                    ".".join(map(str, item["loc"])) + ": " + item["type"]
+                    for item in error.errors()
+                )
+            else:
+                fields = "invalid JSON"
+            request_text = (
+                text + "\n\nExtraction retry instruction: return valid JSON matching "
+                "the requested schema. Correct these validation issues without "
+                "inventing facts: " + fields
+            )
 
 
 # =====================================================
@@ -218,11 +236,9 @@ def merge_chunk_results(results):
     # for reference number, date and subject.
     first = results[0]
 
-    merged["notice_type"] = first.get(
-        "notice_type", "General"
-    )
+    merged["notice_type"] = first.get("notice_type") or "General"
 
-    merged["title"] = first.get("title") or "University Notice"
+    merged["title"] = next((item["title"] for item in results if item.get("title")), "University Notice")
 
     for field in ["reference_no", "issue_date"]:
         merged[field] = next(
@@ -249,7 +265,7 @@ def merge_chunk_results(results):
             (
                 item["notice_type"]
                 for item in results
-                if item.get("notice_type") != "General"
+                if item.get("notice_type") not in (None, "General")
             ),
             "General"
         )
@@ -396,8 +412,8 @@ def process_long_notice(raw_text):
             f"({len(chunk)} characters)"
         )
 
-        # Same extraction prompt and schema.
-        data = extract_structured_data(chunk)
+        # Individual chunks may lack document-level metadata.
+        data = extract_structured_data(chunk, partial=True)
         results.append(data)
 
     merged = merge_chunk_results(results)
@@ -498,10 +514,15 @@ def process_new_notices(limit=None):
             needs_review = bool(is_long and not AUTO_APPROVE_LONG_NOTICES)
             if is_long and AUTO_APPROVE_LONG_NOTICES:
                 points = structured_data.get("key_points") or []
-                needs_review = any(
+                needs_review = (
+                    not any(item.get("title") for item in chunk_results)
+                    or not any(item.get("notice_type") for item in chunk_results)
+                    or not any(item.get("summary") for item in chunk_results)
+                    or any(
                     "requiring verification" in str(p).lower() or
                     "require verification" in str(p).lower()
                     for p in points
+                    )
                 )
 
             now = datetime.now(timezone.utc)

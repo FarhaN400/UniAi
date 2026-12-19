@@ -53,3 +53,15 @@ NOTICE TEXT:
     input_variables=['text'],
     partial_variables={'format_inst': parser.get_format_instructions()}
 )
+
+chunk_extraction_prompt = PromptTemplate(
+    template=notice_extraction_prompt.template.replace(
+        "NOTICE TEXT:",
+        "This is only a segment of a longer notice. Extract only evidence in this segment. "
+        "If title, notice_type or summary cannot be established, return null. "
+        "Use empty arrays for absent lists and objects with null fields for absent dates or fees. "
+        "Do not infer document-level metadata from unrelated rows.\n\nNOTICE TEXT:",
+    ),
+    input_variables=["text"],
+    partial_variables={"format_inst": parser.get_format_instructions()},
+)
