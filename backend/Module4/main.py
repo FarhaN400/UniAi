@@ -1779,6 +1779,34 @@ def ask_uniai(question, state=None):
             "without a separately labelled official source."
         )
 
+    # Personal applicability is not a notice-search or criteria-list intent.
+    # Keep student attributes separate from policy identity and preserve the
+    # selected source across the follow-up.
+    from Module4.applicability import (
+        is_personal_eligibility, is_profile_followup, route_applicability,
+    )
+    if is_personal_eligibility(question) or is_profile_followup(question, st):
+        from Module4.query_understanding import _extract_ordinal_from_text
+        previous_active = st.get_active_notice()
+        ordinal = _extract_ordinal_from_text(question)
+        try:
+            answer, cited, selected = route_applicability(
+                question, st, retrieve_filtered_notices, retrieve_context,
+                detect_search_topics, enforce_source_scope,
+                explicitly_changes_notice_topic, ordinal=ordinal,
+            )
+        except Exception:
+            logging.exception("[UniAI] Eligibility policy retrieval failed")
+            return _save_reply(st, question,
+                "I couldn't access the eligibility policy right now. Please retry; "
+                "this is not a decision about the student's eligibility.",
+                records=[], preserve=True)
+        if selected is None:
+            st.clear_active_notice()
+        return _save_reply(st, question, answer, records=cited, active=selected,
+                           preserve=selected is not None and
+                           (selected is previous_active or ordinal is not None))
+
     # Avoid a Groq classification API call for deterministic student queries.
     # Opt-in classifier remains available for experiments without breaking
     # production if Groq is rate-limited or unavailable.

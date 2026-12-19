@@ -186,7 +186,7 @@ export default function Chat({ chat, onSend, onRetry, loading, error }) {
                               className="text-xs font-semibold text-brand-600 dark:text-blue-400 hover:text-brand-700 dark:hover:text-blue-300 flex items-center gap-1.5 bg-brand-50/60 dark:bg-blue-950/30 px-2.5 py-1 rounded-lg border border-brand-100 dark:border-blue-900/50 transition"
                             >
                               <BookOpen size={13} />
-                              <span>{m.sources.length} official notice source(s)</span>
+                              <span>{m.sources.length} verified source(s)</span>
                               <ExternalLink size={11} />
                             </button>
                           )}
@@ -291,3 +291,4 @@ export default function Chat({ chat, onSend, onRetry, loading, error }) {
     </div>
   );
 }
+

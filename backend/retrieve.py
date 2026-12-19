@@ -628,7 +628,9 @@ SEARCH_TOPICS = {
     "admission": ("admission", "admissions", "addmission", "addmissions"),
     "registration": ("registration", "register", "enrolment", "enrollment"),
     "frams": ("frams", "u-frams", "u‑frams", "face registration"),
-    "scholarship": ("scholarship", "scholarships", "fellowship"),
+    "scholarship": ("scholarship", "scholarships", "fellowship", "fellowships",
+                    "britti", "bhagini nivedita", "financial assistance",
+                    "unmarried girl", "unmarried girls", "unmarried female students"),
     "exam": ("exam", "examination", "examinations", "semester", "routine"),
     "placement": ("placement", "placements", "recruitment", "training and placement"),
     "ragging": ("ragging", "discipline", "disciplinary"),
@@ -830,7 +832,7 @@ def _search_topic_matches(record, topics):
             return False
         if topic == "scholarship" and not re.search(
             r"\b(?:scholarships?|fellowships?|doctoral\s+fellowship|"
-            r"stipends?|financial\s+assistance)\b", title
+            r"stipends?|britti|financial\s+assistance)\b", title
         ):
             return False
         if topic == "holiday" and not re.search(
@@ -875,6 +877,18 @@ def _question_scope_matches(question, record):
         sd.get("summary"), sd.get("action_required"),
     )).casefold()
     text = primary + " " + secondary
+    # A named government scholarship is not interchangeable with a different
+    # scholarship. Unmarried-girl criteria must actually be supported.
+    if re.search(r"\bbhagini\s+nivedita\b", q) and not re.search(
+        r"\bbhagini\s+nivedita\b", primary
+    ):
+        return False
+    if re.search(r"\bunmarried\s+(?:girls?|female\s+students?)\b", q):
+        if not re.search(r"\bbhagini\s+nivedita\b", primary) and not re.search(
+            r"\bunmarried\b", text + " " + str(record.get("raw_text") or "").casefold()
+        ):
+            return False
+
     # Strict PDF-subject identity for JELET-specific facts. The MAKAUT
     # announcement label may advertise "JELET/JECA Phase-1" even when the
     # extracted PDF's own title is only "B.Tech Lateral and MCA Lateral

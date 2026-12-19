@@ -119,3 +119,53 @@ Commands make real database/search/model calls when used with live services. Use
 Run the offline regression suites documented in the [backend guide](../README.md), followed by the opt-in [live evaluation](../evaluation/README.md). Prioritize exact notice identity, session matching, fee categories, document lists, source correctness, missing information and six-turn conversation consistency.
 
 Future work: labelled retrieval metrics, semantic claim entailment evaluation, adversarial prompt tests, latency/cost baselines and more robust comparison coverage. Do not equate a successful API response or valid citation URL with factual accuracy.
+
+
+## Student-specific applicability (eligibility reasoning)
+
+`applicability.py` is a separate fast path for questions such as "My friend
+is in seventh semester; is she applicable?" It keeps the current notice in
+conversation context and removes student-profile semester terms from policy
+retrieval. A new named subject still overrides the active notice. If no
+policy can be identified, it asks for the scheme/notice rather than
+answering from an unrelated document.
+
+The handler distinguishes a matched condition from overall eligibility.
+Simple, explicitly stated single-semester restrictions and unqualified
+Class XII minimum percentages can be compared against the student's stated
+facts. Categorical comparisons use actual saved PDF/OCR text rather than
+the generated summary. Disbursement milestones, ambiguous conditions and
+missing rules do not establish ineligibility. Unsupported or partially
+specified conditions produce conditional guidance, not a fabricated yes/no.
+
+### Reviewed supplementary guidelines
+
+Some university announcements refer to a separate government guideline
+which is not present in the linked PDF. `reviewed_guidelines.json` holds
+manually reviewed, narrowly scoped document associations with source links,
+review dates, and paraphrased conditions. The initial entry connects the
+17 December 2026 MAKAUT Bhagini Nivedita Uchchashiksha Britti announcement
+to the college-hosted copy of the original West Bengal Gazette notification
+222-EH/CG/4C-01/2026. It expressly leaves the later-semester transitional
+case unresolved and recommends checking the institution's nodal officer.
+Age is evaluated at admission, not current age.
+
+The association is checked against the exact university notice URL, title,
+reference and issue date when present. Only the reviewed supplementary
+URL may be attached to the API response; it is labeled separately in the
+source panel, and the evaluation runner accepts only registered companion
+URLs. This is not unrestricted web retrieval or automatic ingestion. Review
+and update the association if a notice changes or newer rules are issued.
+The companion link is included in the answer so history retains the source
+even when persisted notice references are rehydrated from MongoDB.
+
+Run the existing network-free accuracy suite:
+
+```bash
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_answer_accuracy_routing.py -v
+```
+
+Fixtures cover contextual and standalone questions, explicit and unknown
+semester requirements, payment milestones, marks thresholds, age at admission,
+and changed notice identity. These tests do not establish a live eligibility
+decision or a production accuracy benchmark.

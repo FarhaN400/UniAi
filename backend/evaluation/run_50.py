@@ -42,9 +42,16 @@ def valid_sources(sources):
             return False
         url = str(item.get("url") or "")
         parsed = parse.urlsplit(url)
-        if (parsed.scheme != "https" or
-            parsed.hostname not in {"makautwb.ac.in", "www.makautwb.ac.in"}):
-            return False
+        if parsed.scheme == "https" and parsed.hostname in {"makautwb.ac.in", "www.makautwb.ac.in"}:
+            continue
+        # Reviewed supplementary government documents are exact URLs, not
+        # blanket permission to cite arbitrary external hosts.
+        if item.get("source_type") == "reviewed_guideline":
+            registry = Path(__file__).resolve().parents[1] / "Module4" / "reviewed_guidelines.json"
+            approved = {entry["source_url"] for entry in json.loads(registry.read_text(encoding="utf-8"))}
+            if url in approved:
+                continue
+        return False
     return True
 
 

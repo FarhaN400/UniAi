@@ -50,7 +50,7 @@ export default function SourcePanel({ sources, open, onClose }) {
                     ) : (
                       <Globe size={12} className="text-brand-500 shrink-0" />
                     )}
-                    Official Notice {i + 1}
+                    {s.source_type === "reviewed_guideline" ? "Reviewed guidelines" : `Official Notice ${i + 1}`}
                   </span>
                   <ExternalLink
                     size={14}
@@ -88,8 +88,9 @@ export default function SourcePanel({ sources, open, onClose }) {
       {/* Footer disclaimer */}
       <div className="mt-auto p-4 text-xs text-slate-400 flex gap-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
         <ShieldCheck size={16} className="shrink-0 text-emerald-500 mt-0.5" />
-        <span>Always verify critical dates and requirements in the original university notices.</span>
+        <span>Always verify critical dates and requirements in the original official documents.</span>
       </div>
     </aside>
   );
 }
+

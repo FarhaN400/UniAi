@@ -187,7 +187,7 @@ def _extract_requested_field(text):
         return "documents"
     if re.search(r"\b(?:what|which)\b.{0,90}\b(?:bring|carry|submit|produce)\b", text_clean):
         return "documents"
-    if any(k in text_clean for k in ["eligibility", "eligible", "who can apply", "who is eligible"]):
+    if any(k in text_clean for k in ["eligibility", "eligible", "applicable", "who can apply", "who is eligible"]):
         return "eligibility"
     if any(k in text_clean for k in ["where do i have to go", "where to report", "where", "location", "venue", "campus"]):
         return "location"
@@ -380,7 +380,7 @@ def _detect_explicit_topic_or_entity(text):
         ("holiday", r"\b(?:holidays?|puja|vacation)\b"),
         ("frams", r"\b(?:u[-‑]?frams|face registration)\b"),
         ("registration", r"\bregistration\b"),
-        ("scholarship", r"\bscholarships?\b"),
+        ("scholarship", r"\b(?:scholarships?|britti|bhagini nivedita|financial assistance|unmarried girls?)\b"),
         ("exam", r"\b(?:exams?|examinations?|semester|routine)\b"),
         ("placement", r"\b(?:placements?|recruitment)\b"),
         ("ragging", r"\b(?:ragging|discipline)\b"),
@@ -406,7 +406,7 @@ TOPIC_MARKERS = {
     "admission": r"\b(?:admissions?|addmissions?)\b",
     "hostel": r"\bhostels?\b",
     "registration": r"\bregistration\s+(?:portal|process|deadline|closing|closure)\b",
-    "scholarship": r"\bscholarships?\b",
+    "scholarship": r"\b(?:scholarships?|britti|bhagini nivedita|financial assistance|unmarried girls?)\b",
     "exam": r"\b(?:examination|exam|semester)\b",
     "placement": r"\b(?:placement|recruitment)\b",
     "ragging": r"\bragging\b",

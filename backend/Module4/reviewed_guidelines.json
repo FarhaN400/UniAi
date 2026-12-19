@@ -1,0 +1,24 @@
+[
+  {
+    "notice_url": "https://makautwb.ac.in/datas/users/0-notice-bhagininivedita26.pdf",
+    "notice_title_contains": "bhagini nivedita uchchashiksha britti",
+    "source_url": "https://www.jrc.ac.in/working_folder/NOTICE-G-0-3-6B19CD212983A.pdf",
+    "source_title": "West Bengal Higher Education Department notification 222-EH/CG/4C-01/2026 (Kolkata Gazette, college-hosted copy)",
+    "source_date": "08-10-2026",
+    "reviewed_on": "2026-12-19",
+    "criteria": [
+      "The applicant must be an unmarried female Indian citizen permanently resident in West Bengal, with the required elector documentation.",
+      "Class XII or an equivalent qualification must have been passed at a school located in West Bengal.",
+      "Confirmed admission to a qualifying full-time undergraduate degree at a recognized institution is required.",
+      "At the first day of the academic year of admission, the applicant must be at least 18 but younger than 23.",
+      "This benefit is available once per lifetime; another State scholarship for the same purpose is incompatible."
+    ],
+    "semester_note": "The scheme begins on 1 January 2027. Payments are tied to registration after admission, passing semester 2 and passing semester 4. These are disbursement milestones, not an explicit semester-7 eligibility rule. The reviewed notification does not expressly establish whether already-enrolled later-semester students can make a new application when the scheme launches. Confirm this transitional case with the institution's scheme nodal officer or current government operational guidelines.",
+    "notice_reference": "MAKAUT/REG-54/2026/979",
+    "notice_issue_date": "17-12-2026",
+    "age_at_admission": {
+      "min_inclusive": 18,
+      "max_exclusive": 23
+    }
+  }
+]

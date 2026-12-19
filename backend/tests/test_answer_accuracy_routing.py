@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from Module4.conversation_state import ConversationState
-from Module4.evidence import validate_claims
+from Module4.evidence import validate_claims, sources_from_records
 from test_academic_scope import import_retrieve_offline, notice
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -138,6 +138,124 @@ class AccuracyRoutingTests(unittest.TestCase):
         self.assertEqual(field("What is the official source of the fee notice?"), "source")
         self.assertEqual(field("What is the deadline and official source?"), "deadline")
         self.assertEqual(field("What documents are required for fee reimbursement?"), "documents")
+
+    def scheme_notice(self):
+        record = notice(
+            "scheme", "Dissemination of information regarding the Bhagini Nivedita Uchchashiksha Britti Scheme",
+            "17-12-2026",
+            summary="Financial assistance to eligible unmarried girl students pursuing undergraduate programmes.",
+        )
+        record["url"] = "https://makautwb.ac.in/datas/users/0-notice-bhagininivedita26.pdf"
+        record["structured_data"]["reference_no"] = "MAKAUT/REG-54/2026/979"
+        record["raw_text"] = "Detailed guidelines of the scheme are enclosed herewith."
+        return record
+
+    def test_student_seventh_semester_followup_uses_selected_scheme(self):
+        scheme = self.scheme_notice()
+        self.state.append_turn("Tell me about this scheme", "Scheme overview", records=[scheme])
+        answer = self.ask("My friend is in seventh semester. Is she applicable or not?")
+        self.assertIn("semester 7 alone", answer)
+        self.assertIn("disbursement milestones", answer)
+        self.assertIn("nodal officer", answer)
+        self.assertIn("jrc.ac.in", answer)
+        self.assertEqual(self.state.get_active_notice(), scheme)
+        sources = sources_from_records(self.state.get_last_answer_records())
+        self.assertEqual(sources[0]["url"], scheme["url"])
+        self.assertEqual(sources[1]["source_type"], "reviewed_guideline")
+        from evaluation.run_50 import valid_sources
+        self.assertTrue(valid_sources(sources))
+        self.assertFalse(valid_sources([{"url": "https://www.jrc.ac.in/unreviewed.pdf",
+                                        "source_type": "reviewed_guideline"}]))
+
+    def test_profile_only_followup_preserves_previous_scheme(self):
+        scheme = self.scheme_notice()
+        self.state.set_active_notice(scheme)
+        answer = self.ask("She is in seventh semester")
+        self.assertIn("semester 7 alone", answer)
+        self.assertEqual(self.state.get_active_notice(), scheme)
+
+    def test_course_profile_after_for_does_not_switch_selected_policy(self):
+        scheme = self.scheme_notice()
+        self.state.set_active_notice(scheme)
+        result = self.ask("Is it applicable for B.Tech 7th semester students?")
+        self.assertIn("semester 7 alone", result)
+        self.assertEqual(self.state.get_active_notice(), scheme)
+
+    def test_extracted_summary_cannot_create_definitive_rejection(self):
+        record = notice("policy", "Scholarship Notice", summary="Only students in first semester are eligible.")
+        record["raw_text"] = "See separate detailed guidelines."
+        self.state.set_active_notice(record)
+        result = self.ask("She is in 7th semester. Is she eligible?")
+        self.assertNotIn("does not meet the explicitly stated semester condition", result)
+
+    def test_standalone_named_scheme_not_treated_as_exam_search(self):
+        scheme = self.scheme_notice()
+        self.rows.extend([scheme, notice("exam", "7th Semester Examination Notice"),
+                          notice("other", "Other Scholarship Notice")])
+        answer = self.ask("Is my friend in 7th semester eligible for Bhagini Nivedita Uchchashiksha Britti?")
+        self.assertIn("semester 7 alone", answer)
+        self.assertEqual(self.state.get_active_notice(), scheme)
+
+    def test_unmarried_girl_lookup_finds_scheme_title(self):
+        scheme = self.scheme_notice()
+        self.rows.extend([scheme, notice("other", "Other Scholarship Notice")])
+        matched = self.retrieval.retrieve_filtered_notices("Recent scheme for unmarried girls")
+        self.assertEqual([r["notice_id"] for r in matched], ["scheme"])
+
+    def test_no_target_and_no_context_asks_for_scheme(self):
+        answer = self.ask("My friend is in 7th semester. Is she eligible?")
+        self.assertIn("Which notice or scheme", answer)
+        self.assertFalse(self.state.get_last_answer_records())
+
+    def test_explicit_new_entrance_exam_overrides_previous_scheme(self):
+        scheme = self.scheme_notice()
+        admission = notice("wbjee", "WBJEE 2026 Admission Notice")
+        admission["raw_text"] = "Only students in first semester are eligible."
+        self.rows.append(admission)
+        self.state.set_active_notice(scheme)
+        answer = self.ask("Is she in 7th semester eligible for WBJEE 2026 admission?")
+        self.assertIn("does not meet", answer)
+        self.assertNotIn("jrc.ac.in", answer)
+        self.assertEqual(self.state.get_active_notice(), admission)
+
+    def test_matching_semester_is_not_overall_eligibility(self):
+        record = notice("policy", "Training Programme Notice")
+        record["raw_text"] = "Only students in seventh semester are eligible."
+        self.state.set_active_notice(record)
+        answer = self.ask("My friend is in 7th semester. Can she apply?")
+        self.assertIn("meets the explicitly stated semester condition", answer)
+        self.assertIn("Other eligibility requirements", answer)
+
+    def test_milestone_not_eligibility_restriction(self):
+        record = notice("policy", "Scholarship Notice")
+        record["raw_text"] = "Students are eligible for second installment after passing fourth semester."
+        self.state.set_active_notice(record)
+        result = self.ask("She is in 7th semester. Is she eligible?")
+        self.assertIn("does not establish eligibility", result)
+        self.assertNotIn("does not meet the explicitly stated semester condition", result)
+
+    def test_marks_threshold_reasoning(self):
+        record = notice("policy", "Scholarship Notice")
+        record["raw_text"] = "Applicants must have at least 60% marks in Class XII."
+        self.state.set_active_notice(record)
+        answer = self.ask("My friend has 55% in Class XII. Is she eligible?")
+        self.assertIn("55% is below the explicit minimum marks requirement", answer)
+
+    def test_age_at_admission_is_distinct_from_current_age(self):
+        scheme = self.scheme_notice()
+        self.state.set_active_notice(scheme)
+        answer = self.ask("She is 24 years old. Is she eligible?")
+        self.assertNotIn("does not meet the scheme's age condition", answer)
+        answer = self.ask("She was 24 at admission. Is she eligible?")
+        self.assertIn("does not meet the scheme's age condition", answer)
+
+    def test_reviewed_guideline_not_attached_to_changed_notice_identity(self):
+        scheme = self.scheme_notice()
+        scheme["structured_data"]["reference_no"] = "REVISED"
+        self.state.set_active_notice(scheme)
+        answer = self.ask("My friend is in seventh semester. Is she applicable?")
+        self.assertNotIn("jrc.ac.in", answer)
+        self.assertEqual(len(sources_from_records(self.state.get_last_answer_records())), 1)
 
     def test_scope_guard_rejects_wrong_issue_date_and_round(self):
         self.assertEqual(self.retrieval.enforce_source_scope(

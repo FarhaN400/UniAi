@@ -523,5 +523,13 @@ def sources_from_records(records):
             "url": url,
             "date": issue_date,
         })
+        # Only the exact reviewed companion URL attached by the eligibility
+        # handler can be exposed as supplementary evidence.
+        from Module4.applicability import related_source
+        supplemental = related_source(record)
+        if supplemental and supplemental["url"] not in seen_urls:
+            sources.append(supplemental)
+            seen_urls.add(supplemental["url"])
+
     return sources
 
